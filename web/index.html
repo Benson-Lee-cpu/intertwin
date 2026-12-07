@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Halftone Sculpt Studio — Phase 8.7</title>
-  <link rel="stylesheet" href="./styles.css?v=phase8_7" />
+  <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
+  <title>Halftone Sculpt Studio — Phase 8.8</title>
+  <link rel="stylesheet" href="./styles.css?v=phase8_8" />
   <script type="importmap">
     {
       "imports": {
@@ -20,7 +21,7 @@
       <header class="panel-header">
         <div class="title-row">
           <h1>HALFTONE SCULPT</h1>
-          <span class="badge">PHASE 8.7</span>
+          <span class="badge">PHASE 8.8</span>
         </div>
         <p class="subtitle">Clay Sculpt + Mural Halftone / Bambu X2D</p>
       </header>
@@ -585,6 +586,47 @@
           匯出 X2D .GCODE（ToolpathIR / 雙色編織）
         </button>
 
+        <!-- [UI-HIERARCHY: L1=Print/Export | L2=Print Quality Preset & Prime-Tower-Free Swap Stabilization] -->
+        <details class="tpl-details" data-ui-section="print-quality" open>
+          <summary>PRINT QUALITY &amp; SWAP STABILIZE（燈罩精細／免擦料塔）</summary>
+          <div class="tpl-body">
+            <div class="control-row">
+              <label for="quality-preset-select">Speed Preset</label>
+              <select id="quality-preset-select">
+                <option value="0" selected>Standard（標準 80mm/s）</option>
+                <option value="1">Lampshade Fine（燈罩精細 35mm/s）</option>
+              </select>
+            </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="quality-speed-slider">Print Speed</label>
+                  <span id="quality-speed-value" class="mono">80</span>
+                </div>
+                <input id="quality-speed-slider" type="range" min="25" max="80" step="1" value="80" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="quality-accel-slider">Accel (M204)</label>
+                  <span id="quality-accel-value" class="mono">5000</span>
+                </div>
+                <input id="quality-accel-slider" type="range" min="1500" max="5000" step="100" value="5000" />
+              </div>
+            </div>
+            <div class="control-row">
+              <label for="quality-prime-tail-slider">免擦料塔內縮預擠 (Internal Prime Tail)</label>
+              <span id="quality-prime-tail-value" class="mono">6.0mm</span>
+            </div>
+            <input id="quality-prime-tail-slider" type="range" min="0.0" max="12.0" step="0.5" value="6.0" />
+            <div class="control-row">
+              <label for="quality-post-swap-slider">換頭首段降速 (Post-Swap Slowdown)</label>
+              <span id="quality-post-swap-value" class="mono">8.0mm</span>
+            </div>
+            <input id="quality-post-swap-slider" type="range" min="0.0" max="15.0" step="0.5" value="8.0" />
+            <p class="hint">走 G-code 時可取代外部 Prime Tower；若走 .3mf 建議於 Bambu Studio 保留小型擦料塔</p>
+          </div>
+        </details>
+
         <!-- [UI-HIERARCHY: L1=Print/Export | L2=Active Cooling Engine (X2D P1 Part Fan + P2 Aux Fan)] -->
         <details class="tpl-details" data-ui-section="active-cooling">
           <summary>ACTIVE COOLING（X2D 雙風扇 P1＋P2 強冷引擎）</summary>
@@ -837,7 +879,7 @@
       </section>
 
       <!-- [UI-HIERARCHY: L1=Telemetry | L2=PrintTelemetry Summary Card (Time / Filament / Split A+B / Swaps / X2D Fit)] -->
-      <section class="panel-section" data-ui-section="print-telemetry">
+      <section class="panel-section" data-ui-section="print-telemetry" aria-live="polite">
         <h2>TELEMETRY (X2D ESTIMATE)</h2>
         <div class="kv-grid">
           <span class="label">WASM</span>
@@ -876,6 +918,6 @@
     </main>
   </div>
 
-  <script type="module" src="./main.js?v=phase8_7"></script>
+  <script type="module" src="./main.js?v=phase8_8"></script>
 </body>
 </html>

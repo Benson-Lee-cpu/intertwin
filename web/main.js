@@ -3,21 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase8_7";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_7";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_7";
+} from "./pkg/halftone_sculpt_studio.js?v=phase8_8";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_8";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_8";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase8_7";
+} from "./studio_stage.js?v=phase8_8";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase8_7";
+} from "./showcase_export.js?v=phase8_8";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -275,6 +275,16 @@ const toggleSlices = document.getElementById("toggle-slices");
 const toggleMesh = document.getElementById("toggle-mesh");
 const export3mfBtn = document.getElementById("export-3mf-btn");
 const exportGcodeBtn = document.getElementById("export-gcode-btn");
+// Phase 8.8 Print Quality & Swap Stabilization Controls
+const qualityPresetSelect = document.getElementById("quality-preset-select");
+const qualitySpeedSlider = document.getElementById("quality-speed-slider");
+const qualitySpeedValue = document.getElementById("quality-speed-value");
+const qualityAccelSlider = document.getElementById("quality-accel-slider");
+const qualityAccelValue = document.getElementById("quality-accel-value");
+const qualityPrimeTailSlider = document.getElementById("quality-prime-tail-slider");
+const qualityPrimeTailValue = document.getElementById("quality-prime-tail-value");
+const qualityPostSwapSlider = document.getElementById("quality-post-swap-slider");
+const qualityPostSwapValue = document.getElementById("quality-post-swap-value");
 // Phase 8.6 Active Cooling Controls (X2D Dual Fan P1 + P2)
 const coolTurboToggle = document.getElementById("cool-turbo-toggle");
 const coolP1Slider = document.getElementById("cool-p1-slider");
@@ -1359,6 +1369,7 @@ function loadStlFromBytes(fileName, bytes) {
   const t0 = performance.now();
   const summary = engine.load_stl(fileName, bytes);
   activeModelKind = "stl";
+  syncTabToActiveModel();
   resetBrushHistory();
   updateBaseMeshVisual(engine.get_mesh_positions(), engine.get_mesh_normals());
   updateTelemetry(summary);
@@ -1389,6 +1400,7 @@ function loadGcodeFromText(fileName, text) {
   const t0 = performance.now();
   const summary = engine.load_gcode(fileName, text);
   activeModelKind = "gcode";
+  syncTabToActiveModel();
   resetBrushHistory();
   toggleClay.checked = false;
   updateBaseMeshVisual(new Float32Array(0), new Float32Array(0));
@@ -1590,11 +1602,34 @@ function syncCoolingConfigToWasm() {
   refreshPrintTelemetry();
 }
 
+function syncPrintQualityToWasm() {
+  if (!qualityPresetSelect) return;
+  const preset = parseInt(qualityPresetSelect.value, 10);
+  const speed = parseFloat(qualitySpeedSlider.value);
+  const accel = parseFloat(qualityAccelSlider.value);
+  const primeTail = parseFloat(qualityPrimeTailSlider.value);
+  const postSwap = parseFloat(qualityPostSwapSlider.value);
+
+  qualitySpeedValue.textContent = String(Math.round(speed));
+  qualityAccelValue.textContent = String(Math.round(accel));
+  qualityPrimeTailValue.textContent = `${primeTail.toFixed(1)}mm`;
+  qualityPostSwapValue.textContent = `${postSwap.toFixed(1)}mm`;
+
+  if (!engine || wasmPoisoned || typeof engine.set_print_quality_config !== "function") return;
+  try {
+    const tel = engine.set_print_quality_config(preset, speed, accel, 300.0, primeTail, postSwap, 12.0);
+    renderPrintTelemetry(tel);
+  } catch (err) {
+    appendLog(`Print quality sync error: ${err}`);
+  }
+}
+
 function handleExportGcode() {
   if (!engine || wasmPoisoned) return;
   exportGcodeBtn.disabled = true;
   try {
     syncCoolingConfigToWasm();
+    syncPrintQualityToWasm();
     if (fullMeshDirty && activeModelKind !== "gcode") runHalftoneAndSolidify();
     if (wasmPoisoned) return;
     const t0 = performance.now();
@@ -2073,6 +2108,24 @@ toggleMesh.addEventListener("change", applyLayerVisibility);
 export3mfBtn.addEventListener("click", handleExport3mf);
 exportGcodeBtn.addEventListener("click", handleExportGcode);
 
+// Phase 8.8 Print Quality Preset & Swap Stabilization Wiring
+if (qualityPresetSelect) {
+  qualityPresetSelect.addEventListener("change", () => {
+    const isFine = parseInt(qualityPresetSelect.value, 10) === 1;
+    qualitySpeedSlider.value = isFine ? "35" : "80";
+    qualityAccelSlider.value = isFine ? "2500" : "5000";
+    syncPrintQualityToWasm();
+    appendLog(
+      isFine
+        ? "Speed Preset: Lampshade Fine (35 mm/s, M204 P2500, Travel 300 mm/s)"
+        : "Speed Preset: Standard (80 mm/s, M204 P5000, Travel 300 mm/s)"
+    );
+  });
+  [qualitySpeedSlider, qualityAccelSlider, qualityPrimeTailSlider, qualityPostSwapSlider].forEach(
+    (el) => el.addEventListener("input", syncPrintQualityToWasm)
+  );
+}
+
 // Phase 8.6 Active Cooling & Overhang 1-Click Turbo Wiring
 coolTurboToggle.addEventListener("change", () => {
   if (coolTurboToggle.checked) {
@@ -2366,7 +2419,7 @@ async function bootstrap() {
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_7",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_8",
         import.meta.url
       ),
     });
@@ -2390,10 +2443,11 @@ async function bootstrap() {
     syncMacroShapeParamsToWasm();
     syncWeaveParamsToWasm();
     syncCoolingConfigToWasm();
+    syncPrintQualityToWasm();
     syncFilamentFinishesFromUi();
     syncLitModeFromUi();
 
-    appendLog(`Phase 8.7 PrintTelemetry + Clean Cyclorama Studio ready (${info.printer_model})`);
+    appendLog(`Phase 8.8 Lampshade Fine + Internal Prime Tail ready (${info.printer_model})`);
     rebuildVesselFromEditor(profileEditor.getFlatControlPoints());
   } catch (err) {
     wasmStatusEl.textContent = "ERROR";

@@ -1,4 +1,6 @@
-use crate::export_gcode::CoolingConfig;
+use crate::export_gcode::{
+    effective_segment_feed_mm_min, stadium_bead_area, CoolingConfig, PrintQualityConfig,
+};
 use crate::toolpath_ir::ToolpathIR;
 use crate::types::{X2D_MAX_X_MM, X2D_MAX_Y_MM, X2D_MAX_Z_MM};
 use serde::{Deserialize, Serialize};
@@ -6,16 +8,15 @@ use std::f32::consts::FRAC_PI_4;
 
 /// Bambu Lab X2D kinematic & hardware estimation constants (modeled after Bambu Studio `GCodeProcessor`).
 const FILAMENT_DIAMETER_MM: f32 = 1.75;
-const PRINT_ACCEL_MM_S2: f32 = 5000.0;
+const DEFAULT_PRINT_ACCEL_MM_S2: f32 = 5000.0;
 const TRAVEL_ACCEL_MM_S2: f32 = 10000.0;
 const JUNCTION_SPEED_MM_S: f32 = 8.0;
-const TRAVEL_SPEED_MM_S: f32 = 300.0;
 const PREP_TIME_SEC: f32 = 360.0; // ~6 min (heat, home, ABL, purge)
 const X2D_TOOLCHANGE_TIME_SEC: f32 = 12.0; // Dual-nozzle T0 <-> T1 switch
 const RETRACT_TIME_SEC: f32 = 0.8; // Retract + Z-hop + unretract per travel jump
 const OVERHANG_FLOW_THRESH: f32 = 1.20;
 
-/// Unified print telemetry structure returned to the frontend for Phase 8.7 and the upcoming TAOI UI redesign.
+/// Unified print telemetry structure returned to the frontend for Phase 8.7/8.8 and the upcoming TAOI UI redesign.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PrintTelemetry {
     /// Model bounding box `[width_x, depth_y, height_z]` in millimeters.
@@ -72,16 +73,6 @@ pub fn check_x2d_bounds(bbox_mm: [f32; 3]) -> (bool, String) {
     }
 }
 
-fn stadium_bead_area(width_mm: f32, height_mm: f32) -> f32 {
-    let w = width_mm.max(0.15);
-    let h = height_mm.max(0.08);
-    if w > h {
-        (w - h) * h + FRAC_PI_4 * h * h
-    } else {
-        FRAC_PI_4 * w * h
-    }
-}
-
 /// Computes exact trapezoidal or triangular move duration (seconds) given distance `dist_mm`,
 /// entrance speed `v0`, exit speed `v1`, cruise target `v_cruise`, and acceleration `accel`.
 fn trapezoid_move_time(dist_mm: f32, v0: f32, v1: f32, v_cruise: f32, accel: f32) -> f32 {
@@ -97,13 +88,11 @@ fn trapezoid_move_time(dist_mm: f32, v0: f32, v1: f32, v_cruise: f32, accel: f32
     let d_dec = ((vc * vc - v_end * v_end) / (2.0 * a)).max(0.0);
 
     if d_acc + d_dec <= dist_mm {
-        // Full trapezoidal profile: accelerate -> cruise -> decelerate
         let t_acc = (vc - v_start) / a;
         let t_dec = (vc - v_end) / a;
         let t_cruise = (dist_mm - d_acc - d_dec) / vc;
         t_acc + t_cruise + t_dec
     } else {
-        // Short segment triangular profile: reaches v_peak < v_cruise then decelerates
         let v_peak_sq = (0.5 * (v_start * v_start + v_end * v_end) + a * dist_mm).max(0.0);
         let v_peak = v_peak_sq.sqrt().max(v_start.max(v_end));
         let t_acc = (v_peak - v_start).max(0.0) / a;
@@ -139,13 +128,13 @@ struct ChainMove {
 
 /// Evaluates a continuous chain of connected extrusion segments with forward + backward
 /// kinematic lookahead so short halftone/weave segments never overestimate peak velocity.
-fn estimate_chain_time_sec(chain: &[ChainMove]) -> f32 {
+fn estimate_chain_time_sec(chain: &[ChainMove], print_accel_mm_s2: f32) -> f32 {
     let n = chain.len();
     if n == 0 {
         return 0.0;
     }
+    let accel = print_accel_mm_s2.clamp(500.0, 15_000.0);
 
-    // Junction speeds at the n + 1 vertices (v_j[0] = 0 at chain start, v_j[n] = 0 at chain end)
     let mut v_j = vec![0.0f32; n + 1];
     for i in 1..n {
         v_j[i] = junction_speed(
@@ -156,17 +145,15 @@ fn estimate_chain_time_sec(chain: &[ChainMove]) -> f32 {
         );
     }
 
-    // Forward pass: v_j[i + 1] cannot exceed what can be accelerated to from v_j[i]
     for i in 0..n {
-        let v_reach = (v_j[i] * v_j[i] + 2.0 * PRINT_ACCEL_MM_S2 * chain[i].dist).sqrt();
+        let v_reach = (v_j[i] * v_j[i] + 2.0 * accel * chain[i].dist).sqrt();
         if v_j[i + 1] > v_reach {
             v_j[i + 1] = v_reach;
         }
     }
 
-    // Backward pass: v_j[i] cannot exceed what can decelerate to v_j[i + 1]
     for i in (0..n).rev() {
-        let v_reach = (v_j[i + 1] * v_j[i + 1] + 2.0 * PRINT_ACCEL_MM_S2 * chain[i].dist).sqrt();
+        let v_reach = (v_j[i + 1] * v_j[i + 1] + 2.0 * accel * chain[i].dist).sqrt();
         if v_j[i] > v_reach {
             v_j[i] = v_reach;
         }
@@ -179,14 +166,14 @@ fn estimate_chain_time_sec(chain: &[ChainMove]) -> f32 {
             v_j[i],
             v_j[i + 1],
             chain[i].v_cruise,
-            PRINT_ACCEL_MM_S2,
+            accel,
         );
     }
     total
 }
 
 /// Estimates filament mass/length per tool, trapezoidal+junction print time, X2D dual-nozzle
-/// toolchange overhead, and build-volume fit from the unified `ToolpathIR`.
+/// toolchange overhead, and build-volume fit from the unified `ToolpathIR` using active `PrintQualityConfig`.
 #[allow(clippy::too_many_arguments)]
 pub fn estimate_print_telemetry(
     ir: &ToolpathIR,
@@ -196,6 +183,7 @@ pub fn estimate_print_telemetry(
     material_a: &str,
     material_b: &str,
     cooling: CoolingConfig,
+    quality: PrintQualityConfig,
 ) -> PrintTelemetry {
     let (fits_build_volume, out_of_bounds_msg) = check_x2d_bounds(bbox_mm);
 
@@ -215,6 +203,10 @@ pub fn estimate_print_telemetry(
     let density_b = filament_density_g_cm3(material_b);
     let slowdown_ratio = (cooling.overhang_slowdown_pct.clamp(25, 100) as f32) / 100.0;
     let overhang_thresh = cooling.overhang_threshold_deg.clamp(15.0, 75.0);
+    let print_accel = quality.print_accel_mm_s2.clamp(500.0, 15_000.0);
+    let travel_speed = quality.travel_speed_mm_s.clamp(200.0, 400.0);
+    let prime_tail_len = quality.internal_prime_tail_mm.clamp(0.0, 12.0);
+    let post_swap_dist = quality.post_swap_slowdown_mm.clamp(0.0, 15.0);
 
     let mut vol_a_mm3 = 0.0f64;
     let mut vol_b_mm3 = 0.0f64;
@@ -227,6 +219,7 @@ pub fn estimate_print_telemetry(
     let mut last_pos: Option<[f32; 3]> = None;
     let mut cur_chain: Vec<ChainMove> = Vec::with_capacity(256);
     let mut cur_chain_tool: u8 = 0;
+    let mut post_swap_rem_mm: f32 = 0.0;
 
     let flush_chain = |chain: &mut Vec<ChainMove>,
                        tool_id: u8,
@@ -235,7 +228,7 @@ pub fn estimate_print_telemetry(
         if chain.is_empty() {
             return;
         }
-        let dt = estimate_chain_time_sec(chain) as f64;
+        let dt = estimate_chain_time_sec(chain, print_accel) as f64;
         if tool_id == 0 {
             *ta += dt;
         } else {
@@ -257,7 +250,6 @@ pub fn estimate_print_telemetry(
             max_seg_overhang_deg = seg.local_overhang_deg;
         }
 
-        // Accumulate stadium extrusion volume per tool
         let vol_mm3 = (stadium_bead_area(seg.width, seg.height) * dist) as f64;
         if seg.tool_id == 0 {
             vol_a_mm3 += vol_mm3;
@@ -268,6 +260,32 @@ pub fn estimate_print_telemetry(
         let tool_changed = prev_tool.map(|pt| pt != seg.tool_id).unwrap_or(false);
         if tool_changed {
             toolchange_count += 1;
+            post_swap_rem_mm = post_swap_dist;
+
+            // Account for internal prime tail extrusion volume & time (when R > 4mm)
+            let r_local = seg.p0[0].hypot(seg.p0[1]);
+            let eff_tail = prime_tail_len.min((r_local - 4.0).max(0.0));
+            if eff_tail >= 0.5 {
+                let tail_vol = (stadium_bead_area(seg.width, seg.height) * eff_tail) as f64;
+                let tail_v = (effective_segment_feed_mm_min(
+                    2700.0,
+                    seg.width,
+                    seg.height,
+                    false,
+                    1.0,
+                    true,
+                    &quality,
+                ) / 60.0)
+                    .max(1.0);
+                let tail_t = trapezoid_move_time(eff_tail, 0.0, 0.0, tail_v, print_accel) as f64;
+                if seg.tool_id == 0 {
+                    vol_a_mm3 += tail_vol;
+                    time_a_sec += tail_t;
+                } else {
+                    vol_b_mm3 += tail_vol;
+                    time_b_sec += tail_t;
+                }
+            }
         }
 
         let travel_dist = last_pos
@@ -284,13 +302,12 @@ pub fn estimate_print_telemetry(
             flush_chain(&mut cur_chain, cur_chain_tool, &mut time_a_sec, &mut time_b_sec);
             cur_chain_tool = seg.tool_id;
 
-            // Add travel + retract overhead when jumping between contours or layers
             if last_pos.is_some() && (tool_changed || travel_dist > 0.05) {
                 let travel_t = trapezoid_move_time(
                     travel_dist,
                     0.0,
                     0.0,
-                    TRAVEL_SPEED_MM_S,
+                    travel_speed,
                     TRAVEL_ACCEL_MM_S2,
                 ) as f64
                     + RETRACT_TIME_SEC as f64;
@@ -302,16 +319,23 @@ pub fn estimate_print_telemetry(
             }
         }
 
-        // Effective target cruise speed (mm/s), honoring Phase 8.6 overhang slowdown
         let is_overhang = cooling.overhang_boost
             && (seg.local_overhang_deg >= overhang_thresh
                 || seg.flow_mult > OVERHANG_FLOW_THRESH);
-        let eff_feed_mm_min = if is_overhang {
-            seg.feedrate * slowdown_ratio
-        } else {
-            seg.feedrate
-        };
-        let v_cruise = (eff_feed_mm_min.clamp(300.0, 12_000.0)) / 60.0;
+        let in_post_swap = post_swap_rem_mm > 0.0;
+        let eff_feed_mm_min = effective_segment_feed_mm_min(
+            seg.feedrate,
+            seg.width,
+            seg.height,
+            is_overhang,
+            slowdown_ratio,
+            in_post_swap,
+            &quality,
+        );
+        if in_post_swap {
+            post_swap_rem_mm = (post_swap_rem_mm - dist).max(0.0);
+        }
+        let v_cruise = eff_feed_mm_min / 60.0;
 
         cur_chain.push(ChainMove {
             dist,
@@ -364,15 +388,13 @@ mod tests {
 
     #[test]
     fn trapezoidal_profile_penalizes_short_zigzag_segments_vs_straight_line() {
-        // 100mm straight move at 100 mm/s
         let straight = vec![ChainMove {
             dist: 100.0,
             dir: [1.0, 0.0, 0.0],
             v_cruise: 100.0,
         }];
-        let t_straight = estimate_chain_time_sec(&straight);
+        let t_straight = estimate_chain_time_sec(&straight, DEFAULT_PRINT_ACCEL_MM_S2);
 
-        // 100 x 1.0mm alternating 90-degree zigzag moves (same 100mm total path length!)
         let mut zigzag = Vec::with_capacity(100);
         for i in 0..100 {
             let dir = if i % 2 == 0 {
@@ -386,7 +408,7 @@ mod tests {
                 v_cruise: 100.0,
             });
         }
-        let t_zigzag = estimate_chain_time_sec(&zigzag);
+        let t_zigzag = estimate_chain_time_sec(&zigzag, DEFAULT_PRINT_ACCEL_MM_S2);
 
         assert!(
             t_zigzag > t_straight * 2.0,
@@ -409,6 +431,17 @@ mod tests {
             "matte_pla",
             "translucent_petg",
             CoolingConfig::default(),
+            PrintQualityConfig::standard(),
+        );
+        let tel_fine = estimate_print_telemetry(
+            &ir,
+            mesh.bounds_mm,
+            layers.len(),
+            0.0,
+            "matte_pla",
+            "translucent_petg",
+            CoolingConfig::default(),
+            PrintQualityConfig::lampshade_fine(),
         );
 
         assert!(tel.fits_build_volume);
@@ -417,10 +450,9 @@ mod tests {
         assert_eq!(tel.toolchange_count, 99);
         assert!(tel.tool_a_grams > 0.5 && tel.tool_b_grams > 0.5);
         assert!(tel.tool_a_meters > 0.2 && tel.tool_b_meters > 0.2);
-        // PETG (1.27) should weigh slightly more than Matte PLA (1.24) for identical layer counts
         assert!(tel.tool_b_grams > tel.tool_a_grams);
-        // Total time must include prep (360s) + 99 * 12s toolchanges + extrusion time
         assert!(tel.total_time_sec > 360 + 99 * 12);
+        assert!(tel_fine.total_time_sec > tel.total_time_sec);
     }
 
     #[test]
@@ -453,6 +485,7 @@ mod tests {
             "matte_pla",
             "matte_pla",
             CoolingConfig::default(),
+            PrintQualityConfig::default(),
         );
         assert_eq!(tel.total_time_sec, 0);
         assert_eq!(tel.tool_a_grams, 0.0);

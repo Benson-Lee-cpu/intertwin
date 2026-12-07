@@ -17,7 +17,9 @@ mod vessel;
 use coupon::build_calibration_coupon;
 use error::StudioError;
 use export_3mf::export_dual_color_3mf;
-use export_gcode::{export_ir_gcode, CoolingConfig, GcodeConfig, GcodeTemplates};
+use export_gcode::{
+    export_ir_gcode, CoolingConfig, GcodeConfig, GcodeTemplates, PrintQualityConfig, SpeedPreset,
+};
 use halftone::{
     apply_halftone_displacement, GrayscaleImage, HalftoneParams, MicroTextureMode,
     PerforationParams, ProjectionMode,
@@ -74,6 +76,7 @@ pub struct StudioEngine {
     perforation_params: PerforationParams,
     weave_params: WeaveParams,
     cooling_config: CoolingConfig,
+    quality_config: PrintQualityConfig,
     material_a: String,
     material_b: String,
     print_telemetry: PrintTelemetry,
@@ -113,6 +116,7 @@ impl StudioEngine {
             perforation_params: PerforationParams::default(),
             weave_params: WeaveParams::default(),
             cooling_config: CoolingConfig::default(),
+            quality_config: PrintQualityConfig::default(),
             material_a: "matte_pla".to_string(),
             material_b: "matte_pla".to_string(),
             print_telemetry: PrintTelemetry::default(),
@@ -185,6 +189,9 @@ impl StudioEngine {
         self.wall_thickness_mm = wall_thickness_mm.clamp(0.6, 5.0);
         self.hidden_seam_mm = hidden_seam_mm.clamp(0.0, 0.5);
         self.max_bridge_span_mm = 0.0;
+        self.macro_bounds_mm = None;
+        self.max_macro_overhang_deg = 0.0;
+        self.macro_overhang_level = 0;
         self.brush_stamps.clear();
 
         let (mesh, layers) = build_calibration_coupon(nozzle_mm, layer_height_mm);
@@ -360,6 +367,34 @@ impl StudioEngine {
             disable_first_layers: disable_first_layers.min(10),
         };
         self.recompute_print_telemetry();
+    }
+
+    /// Configures Phase 8.8 Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`),
+    /// `M204` acceleration, prime-tower-free internal prime tail, and post-swap slowdown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_print_quality_config(
+        &mut self,
+        preset_mode: u8,
+        base_print_speed_mm_s: f32,
+        print_accel_mm_s2: f32,
+        travel_speed_mm_s: f32,
+        internal_prime_tail_mm: f32,
+        post_swap_slowdown_mm: f32,
+        max_volumetric_speed_mm3_s: f32,
+    ) -> Result<JsValue, JsValue> {
+        self.quality_config = PrintQualityConfig {
+            preset: SpeedPreset::from_u8(preset_mode),
+            base_print_speed_mm_s: base_print_speed_mm_s.clamp(15.0, 150.0),
+            print_accel_mm_s2: print_accel_mm_s2.clamp(500.0, 15_000.0),
+            travel_speed_mm_s: travel_speed_mm_s.clamp(200.0, 400.0),
+            min_speed_floor_mm_s: 15.0,
+            max_volumetric_speed_mm3_s: max_volumetric_speed_mm3_s.clamp(0.0, 30.0),
+            internal_prime_tail_mm: internal_prime_tail_mm.clamp(0.0, 12.0),
+            post_swap_slowdown_mm: post_swap_slowdown_mm.clamp(0.0, 15.0),
+            post_swap_speed_mult: 0.6,
+        };
+        self.recompute_print_telemetry();
+        self.get_print_telemetry()
     }
 
     /// Updates filament material keys for T0 (Color A) and T1 (Color B) to compute accurate
@@ -678,6 +713,7 @@ impl StudioEngine {
         }
         let mut cfg = GcodeConfig::default_for(self.line_width_mm, self.layer_height_mm);
         cfg.cooling = self.cooling_config;
+        cfg.quality = self.quality_config;
         let templates = GcodeTemplates {
             start_gcode: start_gcode.to_string(),
             toolchange_gcode: toolchange_gcode.to_string(),
@@ -804,6 +840,7 @@ impl StudioEngine {
             &self.material_a,
             &self.material_b,
             self.cooling_config,
+            self.quality_config,
         );
     }
 

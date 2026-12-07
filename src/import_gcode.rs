@@ -278,15 +278,22 @@ mod tests {
             base_feedrate_mm_min: 2700.0,
         };
         let orig_ir = build_toolpath_ir(&layers, 0.4, weave);
-        let gcode = export_ir_gcode(
+        let mut cfg_no_tail = GcodeConfig::default_for(0.4, 0.4);
+        cfg_no_tail.quality.internal_prime_tail_mm = 0.0;
+        let gcode_exact = export_ir_gcode(&orig_ir, &cfg_no_tail, &GcodeTemplates::default())
+            .expect("export ok");
+        let imported_exact = parse_gcode_to_ir(&gcode_exact).expect("import ok");
+        assert_eq!(imported_exact.ir.segments.len(), orig_ir.segments.len());
+
+        // With default Phase 8.8 internal prime tail (6.0 mm), each T0<->T1 swap adds 1 prime segment (5 swaps)
+        let gcode_prime = export_ir_gcode(
             &orig_ir,
             &GcodeConfig::default_for(0.4, 0.4),
             &GcodeTemplates::default(),
         )
-        .expect("export ok");
-
-        let imported = parse_gcode_to_ir(&gcode).expect("import ok");
-        assert_eq!(imported.ir.segments.len(), orig_ir.segments.len());
+        .expect("export with prime tail ok");
+        let imported = parse_gcode_to_ir(&gcode_prime).expect("import ok");
+        assert_eq!(imported.ir.segments.len(), orig_ir.segments.len() + 5);
         assert!(imported.ir.segments.iter().any(|s| s.tool_id == 0));
         assert!(imported.ir.segments.iter().any(|s| s.tool_id == 1));
         assert!(!imported.exceeds_build_volume);
