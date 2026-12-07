@@ -115,6 +115,18 @@ pub fn build_toolpath_ir(
     layer_height_mm: f32,
     weave: WeaveParams,
 ) -> ToolpathIR {
+    build_toolpath_ir_with_bottom(layers, layer_height_mm, weave, &[])
+}
+
+/// Converts sliced/sculpted/halftone layers into the unified `ToolpathIR`,
+/// interleaving any concentric bottom-floor / lamp-base segments at their exact
+/// bottom layer indices so Z ordering stays strictly monotonic.
+pub fn build_toolpath_ir_with_bottom(
+    layers: &[SliceLayer],
+    layer_height_mm: f32,
+    weave: WeaveParams,
+    bottom_per_layer: &[Vec<ExtrusionSegment>],
+) -> ToolpathIR {
     let h = layer_height_mm.max(0.08);
     let min_safe_z = 0.5 * h;
     // Hardware safety clamp for Bambu Lab X2D dual-nozzle clearance.
@@ -130,7 +142,10 @@ pub fn build_toolpath_ir(
     let mut segments = Vec::with_capacity(est_segs);
     let mut prev_layer_bins: Option<(f32, [f32; IR_OVERHANG_BINS])> = None;
 
-    for layer in layers {
+    for (layer_pos, layer) in layers.iter().enumerate() {
+        if let Some(floor_segs) = bottom_per_layer.get(layer_pos) {
+            segments.extend_from_slice(floor_segs);
+        }
         let tool_id = if layer.is_color_a { 0u8 } else { 1u8 };
         // Ramp Z-wave smoothly over the bottom 3 layers so layer 0 stays 100% flat on bed.
         let z_ramp = if layer.index == 0 {
@@ -412,7 +427,7 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
                 positions.extend_from_slice(&[
                     p.x + right.x * dr + up.x * du,
                     p.y + right.y * dr + up.y * du,
-                    p.z + right.z * dr + up.z * du,
+                    (p.z + right.z * dr + up.z * du).max(0.0),
                 ]);
 
                 let (nr, nu) = profile_normals[k];

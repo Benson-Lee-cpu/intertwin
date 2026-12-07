@@ -1,3 +1,4 @@
+mod bottom_floor;
 mod coupon;
 mod error;
 mod export_3mf;
@@ -11,9 +12,11 @@ mod solidify;
 mod stl;
 mod time_estimator;
 mod toolpath_ir;
+mod transmittance;
 mod types;
 mod vessel;
 
+use bottom_floor::{generate_bottom_floor, BottomConfig, BottomMode};
 use coupon::build_calibration_coupon;
 use error::StudioError;
 use export_3mf::export_dual_color_3mf;
@@ -35,7 +38,12 @@ use solidify::{solidify_for_3mf, solidify_layers};
 use stl::parse_stl;
 use time_estimator::{estimate_print_telemetry, PrintTelemetry};
 use toolpath_ir::{
-    build_toolpath_ir, sweep_ir_to_solid_mesh, ToolpathIR, WeaveParams, WeavePattern,
+    build_toolpath_ir, build_toolpath_ir_with_bottom, sweep_ir_to_solid_mesh, ToolpathIR,
+    WeaveParams, WeavePattern,
+};
+use transmittance::{
+    build_transmittance_map, TransmittanceAppearance, TransmittanceMeta, TRANS_MAP_HEIGHT,
+    TRANS_MAP_WIDTH,
 };
 use types::{ClayProxyMesh, EngineInfo, SceneSummary, SliceLayer, SolidMesh, TriangleMesh};
 use vessel::build_vessel_mesh;
@@ -74,6 +82,14 @@ pub struct StudioEngine {
     macro_shape_params: MacroShapeParams,
     sculpt_params: SculptParams,
     perforation_params: PerforationParams,
+    bottom_config: BottomConfig,
+    bottom_ir: ToolpathIR,
+    bottom_hole_effective_mm: f32,
+    bottom_hole_clamped: bool,
+    bottom_warning: String,
+    transmittance_appearance: TransmittanceAppearance,
+    transmittance_rgba: Vec<u8>,
+    transmittance_meta: TransmittanceMeta,
     weave_params: WeaveParams,
     cooling_config: CoolingConfig,
     quality_config: PrintQualityConfig,
@@ -114,6 +130,14 @@ impl StudioEngine {
             macro_shape_params: MacroShapeParams::default(),
             sculpt_params: SculptParams::default(),
             perforation_params: PerforationParams::default(),
+            bottom_config: BottomConfig::default(),
+            bottom_ir: ToolpathIR::default(),
+            bottom_hole_effective_mm: 0.0,
+            bottom_hole_clamped: false,
+            bottom_warning: String::new(),
+            transmittance_appearance: TransmittanceAppearance::default(),
+            transmittance_rgba: vec![255u8; TRANS_MAP_WIDTH * TRANS_MAP_HEIGHT * 4],
+            transmittance_meta: TransmittanceMeta::default(),
             weave_params: WeaveParams::default(),
             cooling_config: CoolingConfig::default(),
             quality_config: PrintQualityConfig::default(),
@@ -172,6 +196,7 @@ impl StudioEngine {
         self.toolpath_ir = imported.ir;
         self.solid_a = sweep_ir_to_solid_mesh(&self.toolpath_ir, 0);
         self.solid_b = sweep_ir_to_solid_mesh(&self.toolpath_ir, 1);
+        self.recompute_transmittance_map();
         self.recompute_print_telemetry();
         self.summary_js()
     }
@@ -225,6 +250,7 @@ impl StudioEngine {
             false,
             self.hidden_seam_mm,
         );
+        self.recompute_transmittance_map();
         self.recompute_print_telemetry();
         self.summary_js()
     }
@@ -273,6 +299,15 @@ impl StudioEngine {
             cutout_threshold: cutout_threshold.clamp(0.0, 0.70),
             solid_base_mm: solid_base_mm.clamp(0.0, 60.0),
             solid_rim_mm: solid_rim_mm.clamp(0.0, 40.0),
+        };
+    }
+
+    /// Configures optional Bottom / Base structure (`0=Open`, `1=SolidFloor`, `2=LampBasePlate`).
+    pub fn set_bottom_config(&mut self, mode: u8, thickness_mm: f32, hole_diameter_mm: f32) {
+        self.bottom_config = BottomConfig {
+            mode: BottomMode::from_u8(mode),
+            thickness_mm: thickness_mm.clamp(0.6, 4.0),
+            hole_diameter_mm: hole_diameter_mm.clamp(8.0, 120.0),
         };
     }
 
@@ -414,6 +449,41 @@ impl StudioEngine {
     /// X2D dual-nozzle toolchanges, and explicit 256×256×260 mm fit check).
     pub fn get_print_telemetry(&self) -> Result<JsValue, JsValue> {
         serde_wasm_bindgen::to_value(&self.print_telemetry)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    /// Updates Lit Mode filament colors & translucencies and regenerates the `256 x 128`
+    /// cylindrical transmittance map (`128 KB`) without re-slicing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_lit_appearance(
+        &mut self,
+        r_a: f32,
+        g_a: f32,
+        b_a: f32,
+        r_b: f32,
+        g_b: f32,
+        b_b: f32,
+        trans_a: f32,
+        trans_b: f32,
+    ) {
+        self.transmittance_appearance = TransmittanceAppearance {
+            color_a: [r_a.clamp(0.0, 1.0), g_a.clamp(0.0, 1.0), b_a.clamp(0.0, 1.0)],
+            color_b: [r_b.clamp(0.0, 1.0), g_b.clamp(0.0, 1.0), b_b.clamp(0.0, 1.0)],
+            trans_a: trans_a.clamp(0.0, 1.0),
+            trans_b: trans_b.clamp(0.0, 1.0),
+        };
+        self.recompute_transmittance_map();
+    }
+
+    /// Returns the `256 x 128` RGBA cylindrical transmittance map (`131,072` bytes).
+    pub fn get_transmittance_map(&self) -> Vec<u8> {
+        self.transmittance_rgba.clone()
+    }
+
+    /// Returns cylindrical bounding metadata (`min_z_mm`, `max_z_mm`, `effective_radius_mm`,
+    /// `bottom_mode`, `bottom_hole_radius_mm`, `is_cylindrical_compatible`).
+    pub fn get_transmittance_meta(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.transmittance_meta)
             .map_err(|err| StudioError::Serialization(err.to_string()).into())
     }
 
@@ -608,6 +678,14 @@ impl StudioEngine {
             &self.brush_stamps,
         );
 
+        // Automatically mask perforations through the bottom floor thickness so the base stays watertight.
+        let mut eff_perforation = self.perforation_params;
+        if self.bottom_config.mode != BottomMode::Open {
+            eff_perforation.solid_base_mm = eff_perforation
+                .solid_base_mm
+                .max(self.bottom_config.thickness_mm);
+        }
+
         let params = HalftoneParams {
             step_depth_mm: step_depth_mm.clamp(0.0, 2.0),
             contrast: contrast.clamp(0.1, 4.0),
@@ -618,7 +696,7 @@ impl StudioEngine {
             micro_mode: MicroTextureMode::from_u8(micro_mode),
             micro_amp_mm: micro_amp_mm.clamp(0.0, 2.0),
             micro_freq: micro_freq.clamp(0.0, 64.0),
-            perforation: self.perforation_params,
+            perforation: eff_perforation,
         };
 
         let (displaced, max_gap) =
@@ -626,11 +704,27 @@ impl StudioEngine {
         self.active_layers = displaced;
         self.max_bridge_span_mm = max_gap;
 
+        // Generate optional concentric bottom floor / lamp base plate from macro contours
+        // (before halftone bumps or weave overhangs) so the base adheres flat to the build plate.
+        let bottom_res = generate_bottom_floor(
+            &macro_res.layers,
+            self.layer_height_mm,
+            self.line_width_mm,
+            self.wall_thickness_mm,
+            self.bottom_config,
+            self.weave_params.base_feedrate_mm_min,
+        );
+        self.bottom_hole_effective_mm = bottom_res.effective_hole_diameter_mm;
+        self.bottom_hole_clamped = bottom_res.hole_clamped;
+        self.bottom_warning = bottom_res.warning;
+        self.bottom_ir = bottom_res.bottom_ir;
+
         // Build unified ToolpathIR (shared by Branch A preview & Step 8.2 Branch B G-code export).
-        self.toolpath_ir = build_toolpath_ir(
+        self.toolpath_ir = build_toolpath_ir_with_bottom(
             &self.active_layers,
             self.layer_height_mm,
             self.weave_params,
+            &bottom_res.per_layer_segments,
         );
 
         if self.weave_params.enabled {
@@ -645,6 +739,10 @@ impl StudioEngine {
                 true,
                 self.hidden_seam_mm,
             );
+            if !self.bottom_ir.segments.is_empty() {
+                let floor_mesh = sweep_ir_to_solid_mesh(&self.bottom_ir, 0);
+                self.solid_a.append(&floor_mesh);
+            }
             self.solid_b = solidify_layers(
                 &self.active_layers,
                 self.layer_height_mm,
@@ -654,6 +752,7 @@ impl StudioEngine {
             );
         }
         self.rebuild_clay_proxy_internal(false)?;
+        self.recompute_transmittance_map();
         self.recompute_print_telemetry();
 
         self.summary_js()
@@ -672,13 +771,17 @@ impl StudioEngine {
             return export_dual_color_3mf(&self.solid_a, &self.solid_b, color_a_hex, color_b_hex)
                 .map_err(Into::into);
         }
-        let export_a = solidify_for_3mf(
+        let mut export_a = solidify_for_3mf(
             &self.active_layers,
             self.layer_height_mm,
             self.wall_thickness_mm,
             true,
             self.hidden_seam_mm,
         );
+        if !self.bottom_ir.segments.is_empty() {
+            let floor_mesh = sweep_ir_to_solid_mesh(&self.bottom_ir, 0);
+            export_a.append(&floor_mesh);
+        }
         let export_b = solidify_for_3mf(
             &self.active_layers,
             self.layer_height_mm,
@@ -804,6 +907,12 @@ impl StudioEngine {
         self.base_layers.clear();
         self.active_layers.clear();
         self.toolpath_ir = ToolpathIR::default();
+        self.bottom_ir = ToolpathIR::default();
+        self.bottom_hole_effective_mm = 0.0;
+        self.bottom_hole_clamped = false;
+        self.bottom_warning.clear();
+        self.transmittance_rgba.fill(255);
+        self.transmittance_meta = TransmittanceMeta::default();
         self.imported_gcode_bounds = None;
         self.imported_gcode_layers = 0;
         self.imported_gcode_exceeds = false;
@@ -817,6 +926,24 @@ impl StudioEngine {
         self.solid_b = SolidMesh::default();
         self.max_bridge_span_mm = 0.0;
         self.print_telemetry = PrintTelemetry::default();
+    }
+
+    fn recompute_transmittance_map(&mut self) {
+        let is_stl = self.source_label.starts_with("STL:");
+        let (rgba, meta) = build_transmittance_map(
+            &self.active_layers,
+            &self.toolpath_ir,
+            self.weave_params.enabled,
+            self.layer_height_mm,
+            self.line_width_mm,
+            self.wall_thickness_mm,
+            self.bottom_config.mode,
+            self.bottom_hole_effective_mm,
+            is_stl,
+            self.transmittance_appearance,
+        );
+        self.transmittance_rgba = rgba;
+        self.transmittance_meta = meta;
     }
 
     fn recompute_print_telemetry(&mut self) {
@@ -890,6 +1017,9 @@ impl StudioEngine {
             ir_segment_count: self.toolpath_ir.segments.len(),
             max_macro_overhang_deg: self.max_macro_overhang_deg,
             macro_overhang_level: self.macro_overhang_level,
+            bottom_hole_effective_mm: self.bottom_hole_effective_mm,
+            bottom_hole_clamped: self.bottom_hole_clamped,
+            bottom_warning: self.bottom_warning.clone(),
         }
     }
 }

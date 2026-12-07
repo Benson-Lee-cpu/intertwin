@@ -3,21 +3,36 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase8_8";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_8";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_8";
+} from "./pkg/halftone_sculpt_studio.js?v=phase8_9_b3";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_9_b3";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_9_b3";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase8_8";
+} from "./studio_stage.js?v=phase8_9_b3";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase8_8";
+} from "./showcase_export.js?v=phase8_9_b3";
+import {
+  MACRO_FAMILY_META,
+  STEP_META,
+  getLang,
+  toggleLang,
+  t,
+  applyStaticTranslations,
+} from "./i18n.js?v=phase8_9_b3";
+import {
+  isSfxEnabled,
+  toggleSfx,
+  playClick,
+  playTick,
+  playWarn,
+} from "./sfx.js?v=phase8_9_b3";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -92,63 +107,63 @@ const macroResetBtn = document.getElementById("macro-reset-btn");
  */
 const MACRO_FAMILY_VARIATIONS = {
   1: [
-    { label: "Fine 24摺", amp: 3.4, fx: 24, fz: 5, sharp: 1.6, twist: 0.0 },
-    { label: "Bold 12摺", amp: 5.8, fx: 12, fz: 5, sharp: 2.2, twist: 0.0 },
-    { label: "Spiral 16摺", amp: 4.2, fx: 16, fz: 5, sharp: 1.8, twist: 0.35 },
+    { labelZh: "細密 24 摺", labelEn: "Fine 24", amp: 3.4, fx: 24, fz: 5, sharp: 1.6, twist: 0.0 },
+    { labelZh: "寬幅 12 摺", labelEn: "Bold 12", amp: 5.8, fx: 12, fz: 5, sharp: 2.2, twist: 0.0 },
+    { labelZh: "螺旋 16 摺", labelEn: "Spiral 16", amp: 4.2, fx: 16, fz: 5, sharp: 1.8, twist: 0.35 },
   ],
   2: [
-    { label: "Classic Shell", amp: 4.0, fx: 12, fz: 5, sharp: 0.8, twist: 0.0 },
-    { label: "Deep Flutes", amp: 5.5, fx: 16, fz: 5, sharp: 1.6, twist: 0.0 },
+    { labelZh: "經典貝殼", labelEn: "Classic Shell", amp: 4.0, fx: 12, fz: 5, sharp: 0.8, twist: 0.0 },
+    { labelZh: "深凹弧槽", labelEn: "Deep Flutes", amp: 5.5, fx: 16, fz: 5, sharp: 1.6, twist: 0.0 },
   ],
   3: [
-    { label: "Soft Spiral", amp: 3.8, fx: 10, fz: 5, sharp: 1.0, twist: 0.45 },
-    { label: "Screw Thread", amp: 4.4, fx: 6, fz: 5, sharp: 2.8, twist: 0.85 },
+    { labelZh: "柔和螺旋", labelEn: "Soft Spiral", amp: 3.8, fx: 10, fz: 5, sharp: 1.0, twist: 0.45 },
+    { labelZh: "俐落螺紋", labelEn: "Screw Thread", amp: 4.4, fx: 6, fz: 5, sharp: 2.8, twist: 0.85 },
   ],
   4: [
-    { label: "Classic (5節)", cross: 0, amp: 3.6, fx: 12, fz: 5, sharp: 1.2, twist: 0.0 },
-    { label: "Cane (8細節)", cross: 0, amp: 2.6, fx: 12, fz: 8, sharp: 1.6, twist: 0.0 },
-    { label: "Giant Square (方竹3節)", cross: 1, sq: 7.0, amp: 4.2, fx: 12, fz: 3, sharp: 1.3, twist: 0.0 },
+    { labelZh: "經典 5 節", labelEn: "Classic (5)", cross: 0, amp: 3.6, fx: 12, fz: 5, sharp: 1.2, twist: 0.0 },
+    { labelZh: "細密 8 節", labelEn: "Cane (8)", cross: 0, amp: 2.6, fx: 12, fz: 8, sharp: 1.6, twist: 0.0 },
+    { labelZh: "方竹 3 節", labelEn: "Square Bamboo", cross: 1, sq: 7.0, amp: 4.2, fx: 12, fz: 3, sharp: 1.3, twist: 0.0 },
   ],
   5: [
-    { label: "Fine Rings", amp: 2.2, fx: 12, fz: 14, sharp: 1.0, twist: 0.0 },
-    { label: "Bold Ribbed", amp: 3.6, fx: 12, fz: 8, sharp: 1.5, twist: 0.0 },
+    { labelZh: "細密車紋", labelEn: "Fine Rings", amp: 2.2, fx: 12, fz: 14, sharp: 1.0, twist: 0.0 },
+    { labelZh: "立體粗環", labelEn: "Bold Ribbed", amp: 3.6, fx: 12, fz: 8, sharp: 1.5, twist: 0.0 },
   ],
   6: [
-    { label: "Ziggurat 4階", cross: 1, sq: 7.6, amp: 9.0, fx: 12, fz: 4, sharp: 1.8, twist: 0.0 },
-    { label: "Hex 5階", cross: 2, sides: 6, round: 0.25, amp: 8.0, fx: 12, fz: 5, sharp: 1.6, twist: 0.0 },
-    { label: "Round 7階", cross: 0, amp: 7.0, fx: 12, fz: 7, sharp: 1.5, twist: 0.0 },
+    { labelZh: "方柱 4 階", labelEn: "Ziggurat 4", cross: 1, sq: 7.6, amp: 9.0, fx: 12, fz: 4, sharp: 1.8, twist: 0.0 },
+    { labelZh: "六角 5 階", labelEn: "Hex 5", cross: 2, sides: 6, round: 0.25, amp: 8.0, fx: 12, fz: 5, sharp: 1.6, twist: 0.0 },
+    { labelZh: "圓形 7 階", labelEn: "Round 7", cross: 0, amp: 7.0, fx: 12, fz: 7, sharp: 1.5, twist: 0.0 },
   ],
   7: [
-    { label: "Stone 8×7", amp: 2.6, fx: 8, fz: 7, sharp: 1.4, twist: 0.0 },
-    { label: "Square Brick", cross: 1, sq: 7.2, amp: 2.4, fx: 8, fz: 8, sharp: 1.6, twist: 0.0 },
+    { labelZh: "石砌 8×7", labelEn: "Stone 8×7", amp: 2.6, fx: 8, fz: 7, sharp: 1.4, twist: 0.0 },
+    { labelZh: "方柱磚牆", labelEn: "Square Brick", cross: 1, sq: 7.2, amp: 2.4, fx: 8, fz: 8, sharp: 1.6, twist: 0.0 },
   ],
   8: [
-    { label: "Pinecone", amp: 3.8, fx: 12, fz: 10, sharp: 1.3, twist: 0.0 },
-    { label: "Dragon Scale", amp: 4.6, fx: 10, fz: 8, sharp: 1.8, twist: 0.15 },
+    { labelZh: "天然松果", labelEn: "Pinecone", amp: 3.8, fx: 12, fz: 10, sharp: 1.3, twist: 0.0 },
+    { labelZh: "立體龍鱗", labelEn: "Dragon Scale", amp: 4.6, fx: 10, fz: 8, sharp: 1.8, twist: 0.15 },
   ],
   9: [
-    { label: "Crisp Diamond", amp: 3.6, fx: 10, fz: 6, sharp: 1.4, twist: 0.0 },
-    { label: "Fine Facets", amp: 2.8, fx: 14, fz: 9, sharp: 1.8, twist: 0.0 },
+    { labelZh: "俐落菱格", labelEn: "Crisp Diamond", amp: 3.6, fx: 10, fz: 6, sharp: 1.4, twist: 0.0 },
+    { labelZh: "細緻切面", labelEn: "Fine Facets", amp: 2.8, fx: 14, fz: 9, sharp: 1.8, twist: 0.0 },
   ],
   10: [
-    { label: "Soft Studs", amp: 3.2, fx: 14, fz: 10, sharp: 1.2, twist: 0.0 },
-    { label: "Sharp Spikes", amp: 4.4, fx: 12, fz: 8, sharp: 2.2, twist: 0.0 },
+    { labelZh: "柔和鉚釘", labelEn: "Soft Studs", amp: 3.2, fx: 14, fz: 10, sharp: 1.2, twist: 0.0 },
+    { labelZh: "銳利尖刺", labelEn: "Sharp Spikes", amp: 4.4, fx: 12, fz: 8, sharp: 2.2, twist: 0.0 },
   ],
   11: [
-    { label: "6-Arch", amp: 3.2, fx: 6, fz: 5, sharp: 1.4, twist: 0.0 },
-    { label: "8-Arch", amp: 2.8, fx: 8, fz: 5, sharp: 1.6, twist: 0.0 },
+    { labelZh: "6 拱廊", labelEn: "6-Arch", amp: 3.2, fx: 6, fz: 5, sharp: 1.4, twist: 0.0 },
+    { labelZh: "8 拱廊", labelEn: "8-Arch", amp: 2.8, fx: 8, fz: 5, sharp: 1.6, twist: 0.0 },
   ],
   12: [
-    { label: "6 Petals", amp: 4.2, fx: 6, fz: 5, sharp: 1.2, twist: 0.0 },
-    { label: "8 Petals", amp: 3.6, fx: 8, fz: 5, sharp: 1.4, twist: 0.0 },
+    { labelZh: "6 花瓣", labelEn: "6 Petals", amp: 4.2, fx: 6, fz: 5, sharp: 1.2, twist: 0.0 },
+    { labelZh: "8 花瓣", labelEn: "8 Petals", amp: 3.6, fx: 8, fz: 5, sharp: 1.4, twist: 0.0 },
   ],
   13: [
-    { label: "Soft Silk", amp: 5.5, fx: 8, fz: 5, sharp: 1.3, twist: 0.0 },
-    { label: "Deep Skirt", amp: 9.0, fx: 10, fz: 5, sharp: 1.8, twist: 0.0 },
+    { labelZh: "輕柔絲褶", labelEn: "Soft Silk", amp: 5.5, fx: 8, fz: 5, sharp: 1.3, twist: 0.0 },
+    { labelZh: "深邃裙擺", labelEn: "Deep Skirt", amp: 9.0, fx: 10, fz: 5, sharp: 1.8, twist: 0.0 },
   ],
   14: [
-    { label: "Hand-Thrown", amp: 5.2, fx: 8, fz: 4, sharp: 1.1, twist: 0.0 },
-    { label: "Sculpted Dune", amp: 7.4, fx: 10, fz: 6, sharp: 1.5, twist: 0.25 },
+    { labelZh: "手拉坯感", labelEn: "Hand-Thrown", amp: 5.2, fx: 8, fz: 4, sharp: 1.1, twist: 0.0 },
+    { labelZh: "沙丘流動", labelEn: "Sculpted Dune", amp: 7.4, fx: 10, fz: 6, sharp: 1.5, twist: 0.25 },
   ],
 };
 
@@ -217,22 +232,22 @@ const texRibValue = document.getElementById("tex-rib-value");
  * `perforationFriendly`: hints which textures work cleanly with open-pore Kumiko cutouts.
  */
 const TEXTURE_CATALOG = {
-  0:  { id: 0,  group: "basic",   label: "Wave",    zh: "波浪",     ribRole: "Rib",    perforationFriendly: false },
-  1:  { id: 1,  group: "basic",   label: "Grad",    zh: "漸層",     ribRole: "Rib",    perforationFriendly: false },
-  2:  { id: 2,  group: "basic",   label: "Check",   zh: "棋盤",     ribRole: "Rib",    perforationFriendly: true },
-  3:  { id: 3,  group: "organic", label: "Noise",   zh: "雲霧噪點", ribRole: "Rib",    perforationFriendly: false },
-  4:  { id: 4,  group: "organic", label: "Voro",    zh: "細胞網格", ribRole: "Rib",    perforationFriendly: true },
-  5:  { id: 5,  group: "kumiko",  label: "Asanoha", zh: "組子麻葉", ribRole: "Rib",    perforationFriendly: true },
-  6:  { id: 6,  group: "kumiko",  label: "Kikko",   zh: "組子龜甲", ribRole: "Rib",    perforationFriendly: true },
-  7:  { id: 7,  group: "kumiko",  label: "Diamond", zh: "組子菱格", ribRole: "Rib",    perforationFriendly: true },
-  8:  { id: 8,  group: "organic", label: "Warp",    zh: "流體絞胎", ribRole: "Warp",   perforationFriendly: false },
-  9:  { id: 9,  group: "organic", label: "Ridged",  zh: "礦脈山脊", ribRole: "Sharp",  perforationFriendly: true },
-  10: { id: 10, group: "organic", label: "Billow",  zh: "雲團礫石", ribRole: "Lobe",   perforationFriendly: false },
-  11: { id: 11, group: "organic", label: "Topo",    zh: "等高年輪", ribRole: "Line W", perforationFriendly: true },
-  12: { id: 12, group: "organic", label: "Pores",   zh: "有機氣孔", ribRole: "Pore R", perforationFriendly: true },
-  13: { id: 13, group: "organic", label: "Turing",  zh: "圖靈迷宮", ribRole: "Stripe", perforationFriendly: true },
-  14: { id: 14, group: "organic", label: "Stipple", zh: "隨機圓點", ribRole: "Dot R",  perforationFriendly: true },
-  15: { id: 15, group: "organic", label: "Crackle", zh: "陶瓷開片", ribRole: "Crack",  perforationFriendly: true },
+  0:  { id: 0,  group: "basic",   label: "Wave",    zh: "波浪",     ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: false },
+  1:  { id: 1,  group: "basic",   label: "Grad",    zh: "漸層",     ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: false },
+  2:  { id: 2,  group: "basic",   label: "Check",   zh: "棋盤",     ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: true },
+  3:  { id: 3,  group: "organic", label: "Noise",   zh: "雲霧噪點", ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: false },
+  4:  { id: 4,  group: "organic", label: "Voro",    zh: "細胞網格", ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: true },
+  5:  { id: 5,  group: "kumiko",  label: "Asanoha", zh: "組子麻葉", ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: true },
+  6:  { id: 6,  group: "kumiko",  label: "Kikko",   zh: "組子龜甲", ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: true },
+  7:  { id: 7,  group: "kumiko",  label: "Diamond", zh: "組子菱格", ribRole: "Rib",    ribZh: "肋寬", perforationFriendly: true },
+  8:  { id: 8,  group: "organic", label: "Warp",    zh: "流體絞胎", ribRole: "Warp",   ribZh: "扭曲", perforationFriendly: false },
+  9:  { id: 9,  group: "organic", label: "Ridged",  zh: "礦脈山脊", ribRole: "Sharp",  ribZh: "銳度", perforationFriendly: true },
+  10: { id: 10, group: "organic", label: "Billow",  zh: "雲團礫石", ribRole: "Lobe",   ribZh: "圓潤", perforationFriendly: false },
+  11: { id: 11, group: "organic", label: "Topo",    zh: "等高年輪", ribRole: "Line W", ribZh: "線寬", perforationFriendly: true },
+  12: { id: 12, group: "organic", label: "Pores",   zh: "有機氣孔", ribRole: "Pore R", ribZh: "孔徑", perforationFriendly: true },
+  13: { id: 13, group: "organic", label: "Turing",  zh: "圖靈迷宮", ribRole: "Stripe", ribZh: "紋寬", perforationFriendly: true },
+  14: { id: 14, group: "organic", label: "Stipple", zh: "隨機圓點", ribRole: "Dot R",  ribZh: "點徑", perforationFriendly: true },
+  15: { id: 15, group: "organic", label: "Crackle", zh: "陶瓷開片", ribRole: "Crack",  ribZh: "裂寬", perforationFriendly: true },
 };
 const perfEnableToggle = document.getElementById("perf-enable-toggle");
 const perfThreshSlider = document.getElementById("perf-thresh-slider");
@@ -315,6 +330,11 @@ const litTransASlider = document.getElementById("lit-trans-a-slider");
 const litTransAValue = document.getElementById("lit-trans-a-value");
 const litTransBSlider = document.getElementById("lit-trans-b-slider");
 const litTransBValue = document.getElementById("lit-trans-b-value");
+const litProjToggle = document.getElementById("lit-proj-toggle");
+const litBeamSoftnessSlider = document.getElementById("lit-beam-softness-slider");
+const litBeamSoftnessValue = document.getElementById("lit-beam-softness-value");
+const litProjIntensitySlider = document.getElementById("lit-proj-intensity-slider");
+const litProjIntensityValue = document.getElementById("lit-proj-intensity-value");
 // Phase 8.6 Infinite Cyclorama Stage & Filament Material Controls
 const studioStageSelect = document.getElementById("studio-stage-select");
 const studioBgPicker = document.getElementById("studio-bg-picker");
@@ -606,14 +626,18 @@ function updateSliceVisuals(segA, segB) {
   }
 }
 
+let showColorA = true;
+let showColorB = true;
+
 function applyLayerVisibility() {
   const clayOn = toggleClay.checked;
   if (clayProxyMesh) clayProxyMesh.visible = clayOn;
-  if (beadMeshA) beadMeshA.visible = !clayOn && toggleBeads.checked;
-  if (beadMeshB) beadMeshB.visible = !clayOn && toggleBeads.checked;
+  if (beadMeshA) beadMeshA.visible = !clayOn && toggleBeads.checked && showColorA;
+  if (beadMeshB) beadMeshB.visible = !clayOn && toggleBeads.checked && showColorB;
   if (sliceLinesA) sliceLinesA.visible = toggleSlices.checked;
   if (sliceLinesB) sliceLinesB.visible = toggleSlices.checked;
   if (baseMeshObject) baseMeshObject.visible = toggleMesh.checked;
+  syncUiChrome();
 }
 
 function renderEngineTextureThumbnail() {
@@ -647,10 +671,16 @@ function updateSafetyGuards() {
   const safeDepth = nozzle * 0.6;
   stepDepthValue.textContent = depth.toFixed(2);
   if (depth <= safeDepth + 1e-4) {
-    overhangBadge.textContent = `SAFE ≤ ${safeDepth.toFixed(2)} mm (60% of ${nozzle.toFixed(1)}mm nozzle)`;
+    overhangBadge.textContent = t("status.stepSafe", {
+      safe: safeDepth.toFixed(2),
+      nozzle: nozzle.toFixed(1),
+    });
     overhangBadge.className = "safety-badge status-ok";
   } else {
-    overhangBadge.textContent = `OVERHANG RISK > ${safeDepth.toFixed(2)} mm (${Math.round((depth / nozzle) * 100)}% nozzle)`;
+    overhangBadge.textContent = t("status.stepRisk", {
+      safe: safeDepth.toFixed(2),
+      pct: Math.round((depth / nozzle) * 100),
+    });
     overhangBadge.className = "safety-badge status-warn";
   }
 
@@ -658,10 +688,16 @@ function updateSafetyGuards() {
   const safeLayerH = nozzle * 0.8;
   layerHeightValue.textContent = layerH.toFixed(2);
   if (layerH <= safeLayerH + 1e-4) {
-    layerHeightBadge.textContent = `SAFE ≤ ${safeLayerH.toFixed(2)} mm (80% of ${nozzle.toFixed(1)}mm nozzle)`;
+    layerHeightBadge.textContent = t("status.lhSafe", {
+      safe: safeLayerH.toFixed(2),
+      nozzle: nozzle.toFixed(1),
+    });
     layerHeightBadge.className = "safety-badge status-ok";
   } else {
-    layerHeightBadge.textContent = `DELAMINATION RISK > ${safeLayerH.toFixed(2)} mm (${Math.round((layerH / nozzle) * 100)}% nozzle)`;
+    layerHeightBadge.textContent = t("status.lhRisk", {
+      safe: safeLayerH.toFixed(2),
+      pct: Math.round((layerH / nozzle) * 100),
+    });
     layerHeightBadge.className = "safety-badge status-warn";
   }
 }
@@ -673,11 +709,11 @@ function syncRepeatXStep() {
     const snapped = Math.max(1, Math.round(parseFloat(repeatXSlider.value)));
     repeatXSlider.value = String(snapped);
     repeatXValue.textContent = String(snapped);
-    repeatLockHint.textContent = "(INT LOCK)";
+    repeatLockHint.textContent = t("surface.repeatInt");
   } else {
     repeatXSlider.step = "0.5";
     repeatXValue.textContent = parseFloat(repeatXSlider.value).toFixed(1);
-    repeatLockHint.textContent = "(FREE)";
+    repeatLockHint.textContent = t("surface.repeatFree");
   }
 }
 
@@ -712,6 +748,9 @@ function formatDurationSec(totalSec) {
   return `${remSec}s`;
 }
 
+let lastSummary = null;
+let lastEngineVersion = null;
+
 function renderPrintTelemetry(tel) {
   if (!tel) return;
   const totalGrams = (tel.tool_a_grams || 0) + (tel.tool_b_grams || 0);
@@ -731,26 +770,33 @@ function renderPrintTelemetry(tel) {
         : "—";
   }
   if (telSwapsEl) {
-    telSwapsEl.textContent = tel.total_time_sec > 0 ? `${tel.toolchange_count} swaps` : "—";
+    telSwapsEl.textContent =
+      tel.total_time_sec > 0 ? t("right.swapsCount", { n: tel.toolchange_count }) : "—";
   }
 
   const fits = Boolean(tel.fits_build_volume);
+  const [bx, by, bz] = latestBoundsMm;
+  const dimsRaw = `${bx.toFixed(1)} × ${by.toFixed(1)} × ${bz.toFixed(1)}`;
+  const bedMsg = fits
+    ? t("status.fitsBed", { dims: dimsRaw })
+    : t("status.exceedsBed", { dims: dimsRaw });
   if (volumeStatusEl) {
-    volumeStatusEl.textContent = tel.out_of_bounds_msg || (fits ? "OK" : "OUT OF BOUNDS");
-    volumeStatusEl.className = fits ? "value status-ok" : "value status-err";
+    volumeStatusEl.textContent = bedMsg;
+    volumeStatusEl.className = fits ? "safety-badge status-ok" : "safety-badge status-err";
   }
   if (viewportDimsHud) {
     viewportDimsHud.classList.toggle("is-exceeded", !fits);
   }
   if (viewportOobBanner) {
     if (!fits) {
-      viewportOobBanner.textContent = tel.out_of_bounds_msg || "OUT OF BOUNDS";
+      viewportOobBanner.textContent = bedMsg;
       viewportOobBanner.classList.remove("hidden");
     } else {
       viewportOobBanner.classList.add("hidden");
     }
   }
   studioStage.setOutOfBounds(!fits);
+  syncUiChrome();
 }
 
 function refreshPrintTelemetry() {
@@ -763,6 +809,7 @@ function refreshPrintTelemetry() {
 }
 
 function updateTelemetry(summary) {
+  lastSummary = summary;
   const [bx, by, bz] = summary.bounds_mm;
   latestBoundsMm = [bx, by, bz];
   const dimsStr = `${bx.toFixed(1)} × ${by.toFixed(1)} × ${bz.toFixed(1)} mm`;
@@ -770,32 +817,31 @@ function updateTelemetry(summary) {
   if (viewportDimsText) viewportDimsText.textContent = dimsStr;
   if (viewportDimsHud) viewportDimsHud.classList.toggle("is-exceeded", Boolean(summary.exceeds_build_volume));
   if (activeModelKind === "gcode") {
-    sliceLayersEl.textContent = `${summary.layer_count} (${(summary.ir_segment_count || 0).toLocaleString()} segs)`;
+    sliceLayersEl.textContent = t("right.layersSegs", {
+      layers: summary.layer_count,
+      segs: (summary.ir_segment_count || 0).toLocaleString(),
+    });
   } else {
-    sliceLayersEl.textContent = `${summary.layer_count} (${summary.contour_count} loops)`;
+    sliceLayersEl.textContent = t("right.layersLoops", {
+      layers: summary.layer_count,
+      loops: summary.contour_count,
+    });
   }
   litController.setModelHeight(bz);
   const totalSolidTris = summary.solid_triangles_a + summary.solid_triangles_b;
   solidTrisEl.textContent = `${totalSolidTris.toLocaleString()} (A:${summary.solid_triangles_a.toLocaleString()} / B:${summary.solid_triangles_b.toLocaleString()})`;
   studioStage.setModelTriangleCount(totalSolidTris);
 
-  if (summary.exceeds_build_volume) {
-    volumeStatusEl.textContent = "EXCEEDS X2D";
-    volumeStatusEl.className = "value status-err";
-  } else {
-    volumeStatusEl.textContent = "OK";
-    volumeStatusEl.className = "value status-ok";
-  }
   refreshPrintTelemetry();
 
   if (perfEnableToggle.checked && activeModelKind !== "gcode") {
     bridgeBadge.classList.remove("hidden");
     const gap = summary.max_bridge_span_mm || 0;
     if (gap <= 12.0) {
-      bridgeBadge.textContent = `BRIDGE OK: max ${gap.toFixed(1)} mm ≤ 12.0 mm`;
+      bridgeBadge.textContent = t("status.bridgeOk", { gap: gap.toFixed(1) });
       bridgeBadge.className = "safety-badge status-ok";
     } else {
-      bridgeBadge.textContent = `BRIDGE RISK: max ${gap.toFixed(1)} mm > 12.0 mm`;
+      bridgeBadge.textContent = t("status.bridgeRisk", { gap: gap.toFixed(1) });
       bridgeBadge.className = "safety-badge status-warn";
     }
   } else {
@@ -808,15 +854,15 @@ function updateTelemetry(summary) {
     const deg = summary.max_macro_overhang_deg || 0;
     const lvl = summary.macro_overhang_level || 0;
     if (lvl === 0) {
-      macroOverhangBadge.textContent = `MACRO OVERHANG SAFE: ${deg.toFixed(1)}° ≤ 45°`;
+      macroOverhangBadge.textContent = t("status.macroSafe", { deg: deg.toFixed(1) });
       macroOverhangBadge.className = "safety-badge status-ok";
       macroTurboBtn.classList.add("hidden");
     } else if (lvl === 1) {
-      macroOverhangBadge.textContent = `MACRO OVERHANG CAUTION: ${deg.toFixed(1)}° (建議降層高/開強風扇)`;
+      macroOverhangBadge.textContent = t("status.macroCaution", { deg: deg.toFixed(1) });
       macroOverhangBadge.className = "safety-badge status-warn";
       macroTurboBtn.classList.remove("hidden");
     } else {
-      macroOverhangBadge.textContent = `MACRO OVERHANG DANGER: ${deg.toFixed(1)}° > 58° (請縮小 Amp 或增 Fade)`;
+      macroOverhangBadge.textContent = t("status.macroDanger", { deg: deg.toFixed(1) });
       macroOverhangBadge.className = "safety-badge status-err";
       macroTurboBtn.classList.remove("hidden");
     }
@@ -825,6 +871,17 @@ function updateTelemetry(summary) {
     macroOverhangBadge.classList.add("hidden");
     macroTurboBtn.classList.add("hidden");
   }
+
+  const bottomWarnEl = document.getElementById("bottom-clamp-warning");
+  if (bottomWarnEl) {
+    if (summary.bottom_hole_clamped && summary.bottom_warning) {
+      bottomWarnEl.textContent = summary.bottom_warning;
+      bottomWarnEl.classList.remove("hidden");
+    } else {
+      bottomWarnEl.classList.add("hidden");
+    }
+  }
+  syncUiChrome();
 }
 
 // --- Engine Controller ---
@@ -883,7 +940,7 @@ function syncSculptParamsToWasm() {
 
 function updateBrushCounter() {
   const count = engine ? engine.brush_stamp_count() : 0;
-  brushClearBtn.textContent = `Clear (${count})`;
+  brushClearBtn.textContent = t("sculpt.clearCount", { n: count });
 }
 
 function resetBrushHistory() {
@@ -957,6 +1014,70 @@ function refreshDualColorMeshes(summary) {
   fullMeshDirty = false;
   updateTelemetry(summary);
   updateBrushCounter();
+  refreshLightProjectionTexture();
+}
+
+function parseHexColorRgb01(hex) {
+  const c = new THREE.Color(hex || "#ffffff");
+  return [c.r, c.g, c.b];
+}
+
+function refreshLightProjectionTexture() {
+  if (!engine || wasmPoisoned || typeof engine.get_transmittance_map !== "function") return;
+  try {
+    const rgba = engine.get_transmittance_map();
+    const meta = engine.get_transmittance_meta();
+    studioStage.updateTransmittanceMap(rgba, meta);
+    syncProjectionParamsToStage();
+  } catch (err) {
+    appendLog(`Projection map sync error: ${err}`);
+  }
+}
+
+function syncLitAppearanceToWasm() {
+  if (!engine || wasmPoisoned || typeof engine.set_lit_appearance !== "function") return;
+  try {
+    const [ra, ga, ba] = parseHexColorRgb01(colorAPicker.value);
+    const [rb, gb, bb] = parseHexColorRgb01(colorBPicker.value);
+    const transA = parseFloat(litTransASlider.value);
+    const transB = parseFloat(litTransBSlider.value);
+    engine.set_lit_appearance(ra, ga, ba, rb, gb, bb, transA, transB);
+    refreshLightProjectionTexture();
+  } catch (err) {
+    appendLog(`Lit appearance sync error: ${err}`);
+  }
+}
+
+let activeBottomMode = 0;
+
+function syncBottomConfigToWasm() {
+  const thickSlider = document.getElementById("bottom-thickness-slider");
+  const thickVal = document.getElementById("bottom-thickness-value");
+  const holeSlider = document.getElementById("bottom-hole-slider");
+  const holeVal = document.getElementById("bottom-hole-value");
+  const thickMm = thickSlider ? parseFloat(thickSlider.value) : 1.6;
+  const holeMm = holeSlider ? parseFloat(holeSlider.value) : 40.0;
+
+  if (thickVal) thickVal.textContent = `${thickMm.toFixed(1)}mm`;
+  if (holeVal) holeVal.textContent = `${Math.round(holeMm)}mm`;
+  document.getElementById("bottom-thickness-wrap")?.classList.toggle("hidden", activeBottomMode === 0);
+  document.getElementById("bottom-hole-wrap")?.classList.toggle("hidden", activeBottomMode !== 2);
+
+  document.querySelectorAll("#bottom-mode-bar [data-bottom-mode]").forEach((btn) => {
+    const isAct = parseInt(btn.dataset.bottomMode, 10) === activeBottomMode;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+  });
+  document.querySelectorAll("[data-bottom-hole]").forEach((btn) => {
+    btn.classList.toggle("active", parseInt(btn.dataset.bottomHole, 10) === Math.round(holeMm));
+  });
+
+  if (profileEditor && typeof profileEditor.setBottomPreview === "function") {
+    profileEditor.setBottomPreview(activeBottomMode, thickMm, holeMm);
+  }
+  if (engine && typeof engine.set_bottom_config === "function") {
+    engine.set_bottom_config(activeBottomMode, thickMm, holeMm);
+  }
 }
 
 function syncPerforationParamsToWasm() {
@@ -992,10 +1113,10 @@ function syncWeaveParamsToWasm() {
   if (enabled) {
     weaveZBadge.classList.remove("hidden");
     if (zAmpMm <= 1.0 + 1e-4) {
-      weaveZBadge.textContent = `X2D CLEARANCE OK ≤ 1.00 mm (${zAmpMm.toFixed(2)} mm)`;
+      weaveZBadge.textContent = t("status.weaveOk", { z: zAmpMm.toFixed(2) });
       weaveZBadge.className = "safety-badge status-ok";
     } else {
-      weaveZBadge.textContent = `X2D COLLISION RISK > 1.00 mm (${zAmpMm.toFixed(2)} / 1.50 mm max)`;
+      weaveZBadge.textContent = t("status.weaveRisk", { z: zAmpMm.toFixed(2) });
       weaveZBadge.className = "safety-badge status-warn";
     }
   } else {
@@ -1039,11 +1160,13 @@ function renderMacroVariationButtons(familyId) {
     return;
   }
   macroVariationsRow.classList.remove("hidden");
+  const isEn = getLang() === "en";
   for (const p of presets) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mini-btn";
-    btn.textContent = p.label;
+    const lbl = isEn ? p.labelEn : p.labelZh;
+    btn.textContent = lbl;
     btn.addEventListener("click", () => {
       if (typeof p.cross === "number") macroCrossSelect.value = String(p.cross);
       if (typeof p.sq === "number") macroSquarenessSlider.value = String(p.sq);
@@ -1056,7 +1179,7 @@ function renderMacroVariationButtons(familyId) {
       macroFamTwistSlider.value = String(p.twist);
       syncMacroCrossVisibility();
       schedulePipelineUpdate();
-      appendLog(`Macro Variation: ${p.label}`);
+      appendLog(`Macro Variation: ${lbl}`);
     });
     macroVariationsRow.appendChild(btn);
   }
@@ -1114,6 +1237,7 @@ function runHalftoneAndSolidify() {
   syncRepeatXStep();
   syncMacroShapeParamsToWasm();
   syncSculptParamsToWasm();
+  syncBottomConfigToWasm();
   syncPerforationParamsToWasm();
   syncWeaveParamsToWasm();
 
@@ -1162,8 +1286,21 @@ function runHalftoneAndSolidify() {
 function syncTextureSliderLabel(kind) {
   const meta = TEXTURE_CATALOG[kind];
   if (texRibLabel) {
-    texRibLabel.textContent = meta ? meta.ribRole : "Rib";
+    const isEn = getLang() === "en";
+    texRibLabel.textContent = meta ? (isEn ? meta.ribRole : meta.ribZh) : (isEn ? "Rib" : "肋寬");
   }
+}
+
+function syncProceduralTextureButtons() {
+  const isEn = getLang() === "en";
+  document.querySelectorAll("[data-pattern]").forEach((btn) => {
+    const id = parseInt(btn.dataset.pattern, 10);
+    const meta = TEXTURE_CATALOG[id];
+    if (!meta) return;
+    const code = `#${String(id).padStart(2, "0")}`;
+    btn.innerHTML = `<span class="tex-code">${code}</span>${isEn ? meta.label : meta.zh}`;
+    btn.title = isEn ? meta.label : `${meta.zh} (${meta.label})`;
+  });
 }
 
 function regenerateProceduralIfActive() {
@@ -1567,9 +1704,13 @@ function handleExport3mf() {
 function updateMacroTurboBtnLabel() {
   if (!macroTurboBtn) return;
   if (coolTurboToggle.checked) {
-    macroTurboBtn.textContent = `✓ 已啟用 X2D 強風扇（P1 ${coolP1Slider.value}% / P2 ${coolP2Slider.value}% / 降速 ${coolSlowdownSlider.value}%）`;
+    macroTurboBtn.textContent = t("status.turboOn", {
+      p1: coolP1Slider.value,
+      p2: coolP2Slider.value,
+      slow: coolSlowdownSlider.value,
+    });
   } else {
-    macroTurboBtn.textContent = "一鍵開啟 X2D 強風扇（P1 100%＋P2 90%＋懸垂降速）";
+    macroTurboBtn.textContent = t("status.turboOff");
   }
 }
 
@@ -1792,20 +1933,25 @@ surpriseBtn.addEventListener("click", () => {
 
 couponBtn.addEventListener("click", handleGenerateCalibrationCoupon);
 
+function syncBrushHintText() {
+  const modeKeys = {
+    "-1": "sculpt.hintOrbit",
+    "0": "sculpt.hintPush",
+    "1": "sculpt.hintPull",
+    "2": "sculpt.hintWiden",
+    "3": "sculpt.hintSmooth",
+  };
+  const key = modeKeys[String(activeBrushMode)] || "sculpt.hintOrbit";
+  if (brushHint) brushHint.textContent = t(key);
+}
+
 document.querySelectorAll("[data-brush]").forEach((btn) => {
   btn.addEventListener("click", () => {
     activeBrushMode = parseInt(btn.dataset.brush, 10);
     document.querySelectorAll("[data-brush]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
 
-    const modeLabels = {
-      "-1": "Orbit 模式：已自動還原雙色半色調成品預覽（左鍵旋轉視角）",
-      "0": "Push 筆刷（黏土實體 60fps）：左鍵拖曳外推，切回 Orbit 套用雙色紋理",
-      "1": "Pull 筆刷（黏土實體 60fps）：左鍵拖曳內凹塑形，切回 Orbit 套用雙色紋理",
-      "2": "Widen 筆刷（黏土實體 60fps）：左鍵塗抹加寬線寬（綠色熱區標示）",
-      "3": "Smooth 筆刷（黏土實體 60fps）：左鍵塗抹將局部雕塑回復平滑",
-    };
-    brushHint.textContent = modeLabels[String(activeBrushMode)] || "";
+    syncBrushHintText();
     const cursorColors = { 0: 0xe8833a, 1: 0x3ea8d8, 2: 0x58c78a, 3: 0xffffff };
     if (cursorColors[activeBrushMode]) {
       brushCursorMat.color.setHex(cursorColors[activeBrushMode]);
@@ -2079,10 +2225,14 @@ nozzleSelect.addEventListener("change", () => {
 colorAPicker.addEventListener("input", () => {
   beadMaterialA.color.set(colorAPicker.value);
   matLineA.color.set(colorAPicker.value);
+  syncLitAppearanceToWasm();
+  syncUiChrome();
 });
 colorBPicker.addEventListener("input", () => {
   beadMaterialB.color.set(colorBPicker.value);
   matLineB.color.set(colorBPicker.value);
+  syncLitAppearanceToWasm();
+  syncUiChrome();
 });
 
 toggleClay.addEventListener("change", () => {
@@ -2191,6 +2341,7 @@ function syncStudioStageFromUi() {
     showBuildBox,
     litEnabled: litModeToggle.checked,
   });
+  syncUiChrome();
 }
 
 studioStageSelect.addEventListener("change", () => {
@@ -2230,6 +2381,29 @@ finishBSelect.addEventListener("change", () => {
   appendLog(`Color B Finish: ${lbl}`);
 });
 
+function syncProjectionParamsToStage() {
+  const projEnabled = litProjToggle ? litProjToggle.checked : true;
+  const colorTempK = parseInt(litTempSlider.value, 10);
+  const intensity = parseFloat(litIntensitySlider.value);
+  const lightZPct = parseInt(litZSlider.value, 10);
+  const beamSoftnessPct = litBeamSoftnessSlider ? parseInt(litBeamSoftnessSlider.value, 10) : 35;
+  const projIntensityPct = litProjIntensitySlider ? parseInt(litProjIntensitySlider.value, 10) : 100;
+  const modelH = Math.max(20, latestBoundsMm[2] || 165);
+  const lightPosZ = Math.max(4, (lightZPct / 100) * modelH);
+
+  if (litBeamSoftnessValue) litBeamSoftnessValue.textContent = `${beamSoftnessPct}%`;
+  if (litProjIntensityValue) litProjIntensityValue.textContent = `${projIntensityPct}%`;
+
+  studioStage.updateProjectionParams({
+    projEnabled,
+    colorTempK,
+    intensity,
+    lightPosZ,
+    beamSoftnessPct,
+    projIntensityPct,
+  });
+}
+
 function syncLitModeFromUi() {
   const enabled = litModeToggle.checked;
   const colorTempK = parseInt(litTempSlider.value, 10);
@@ -2258,16 +2432,33 @@ function syncLitModeFromUi() {
     transA,
     transB,
   });
+  syncProjectionParamsToStage();
   syncStudioStageFromUi();
 }
 
 litModeToggle.addEventListener("change", () => {
+  if (litModeToggle.checked) syncLitAppearanceToWasm();
   syncLitModeFromUi();
   appendLog(litModeToggle.checked ? "Lit Mode ON (Darkroom Lamp Preview)" : "Lit Mode OFF (Studio Stage)");
 });
-[litTempSlider, litIntensitySlider, litZSlider, litTransASlider, litTransBSlider].forEach((el) =>
+[litTempSlider, litIntensitySlider, litZSlider].forEach((el) =>
   el.addEventListener("input", syncLitModeFromUi)
 );
+[litTransASlider, litTransBSlider].forEach((el) =>
+  el.addEventListener("input", () => {
+    syncLitAppearanceToWasm();
+    syncLitModeFromUi();
+  })
+);
+if (litProjToggle) {
+  litProjToggle.addEventListener("change", () => {
+    syncProjectionParamsToStage();
+    syncStudioStageFromUi();
+  });
+}
+[litBeamSoftnessSlider, litProjIntensitySlider].forEach((el) => {
+  if (el) el.addEventListener("input", syncProjectionParamsToStage);
+});
 
 // --- Phase 7.2 & 8.3 Showcase PNG (with Spec Strip) & 360° Turntable Video ---
 const turntableRecorder = new TurntableRecorder({
@@ -2413,27 +2604,893 @@ function animate() {
 }
 animate();
 
+// ==========================================================================
+// Phase 8.8 TAOI Floating Studio UI Controller (6 Steps, Search, i18n, Theme)
+// ==========================================================================
+const APP_PHASE = "8.9";
+const THEME_STORAGE_KEY = "halftone_sculpt_theme_v1";
+let currentStep = 1;
+let hadPrevErrorState = false;
+let uiChromeBootstrapped = false;
+
+const FAMILY_SVG_ICONS = {
+  0: '<path d="M9 4h12l2 10-2 16H9L7 14z"/>',
+  1: '<path d="M7 5l2 25M11 4l1 26M15 4v26M19 4l-1 26M23 5l-2 25"/>',
+  2: '<path d="M8 5c2 2 2 22 0 24M15 4c2 2 2 24 0 26M22 5c-2 2-2 22 0 24"/>',
+  3: '<path d="M9 5c8 5 8 10 0 15s8 10 0 10M15 5c8 5 8 10 0 15s8 10 0 10"/>',
+  4: '<path d="M10 4c-2 3-2 5 0 8-2 3-2 5 0 8-2 3-2 5 0 8h10c2-3 2-5 0-8 2-3 2-5 0-8 2-3 2-5 0-8zM9 12h12M9 20h12"/>',
+  5: '<path d="M8 7h14M7 12h16M7 17h16M7 22h16M8 27h14"/>',
+  6: '<path d="M11 5h8v5h3v6h3v6H5v-6h3v-6h3z"/>',
+  7: '<path d="M7 6h16v22H7zM7 12h16M7 18h16M7 24h16M15 6v6M11 12v6M19 12v6M15 18v6"/>',
+  8: '<path d="M10 8l5 5 5-5M7 15l4 5 4-5 4 5 4-5M10 23l5 5 5-5"/>',
+  9: '<path d="M15 4l8 13-8 13-8-13zM7 17h16"/>',
+  10: '<path d="M9 9l2 2-2 2M15 9l2 2-2 2M21 9l2 2-2 2M12 16l2 2-2 2M18 16l2 2-2 2M9 23l2 2-2 2M15 23l2 2-2 2"/>',
+  11: '<path d="M7 29V15c0-6 4-10 8-11 4 1 8 5 8 11v14M11 29V17c0-4 2-7 4-8 2 1 4 4 4 8v12"/>',
+  12: '<path d="M15 5c-5 5-7 13-5 24h10c2-11 0-19-5-24zM15 5v24"/>',
+  13: '<path d="M10 5h10l5 24c-3-2-5 2-8 0s-5 2-8 0c-2 2-4-2-4 0z"/>',
+  14: '<path d="M9 5c-3 6 3 10 0 16s3 8 0 8h12c3-5-3-9 0-15s-3-9 0-9z"/>',
+};
+
+function buildMacroFamilyGrid() {
+  const grid = document.getElementById("macro-family-grid");
+  if (!grid) return;
+  const lang = getLang();
+  const activeFam = parseInt(macroFamilySelect.value, 10) || 0;
+  grid.innerHTML = "";
+  for (let id = 0; id <= 14; id++) {
+    const meta = MACRO_FAMILY_META[id];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "family-card" + (id === activeFam ? " selected" : "");
+    btn.dataset.familyId = String(id);
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", id === activeFam ? "true" : "false");
+    btn.innerHTML = `<svg viewBox="0 0 30 34" aria-hidden="true">${FAMILY_SVG_ICONS[id] || FAMILY_SVG_ICONS[0]}</svg><span class="family-card-name">${lang === "en" ? meta.en : meta.zh}</span>`;
+    btn.addEventListener("click", () => {
+      macroFamilySelect.value = String(id);
+      macroFamilySelect.dispatchEvent(new Event("change"));
+      syncUiChrome();
+    });
+    grid.appendChild(btn);
+  }
+}
+
+function setActiveStep(stepNum) {
+  currentStep = Math.max(1, Math.min(6, stepNum));
+  const searchInput = document.getElementById("control-search");
+  if (searchInput && searchInput.value.trim()) {
+    searchInput.value = "";
+    applyGlobalControlSearch("");
+  }
+
+  document.querySelectorAll("[data-step]").forEach((btn) => {
+    const isAct = parseInt(btn.dataset.step, 10) === currentStep;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-current", isAct ? "step" : "false");
+  });
+  document.querySelectorAll("[data-step-panel]").forEach((panel) => {
+    panel.classList.toggle("hidden", parseInt(panel.dataset.stepPanel, 10) !== currentStep);
+  });
+
+  const meta = STEP_META[currentStep];
+  const lang = getLang();
+  const ind = document.getElementById("step-indicator");
+  const title = document.getElementById("step-title");
+  const sub = document.getElementById("step-subtitle");
+  if (ind) ind.textContent = t("nav.stepIndicator", { n: currentStep });
+  if (title) title.textContent = lang === "en" ? meta.titleEn : meta.titleZh;
+  if (sub) sub.textContent = lang === "en" ? meta.subEn : meta.subZh;
+  const mobileLeftLbl = document.getElementById("mobile-left-label");
+  if (mobileLeftLbl) {
+    mobileLeftLbl.textContent = t("nav.mobileStepChip", {
+      n: currentStep,
+      name: lang === "en" ? meta.shortEn : meta.shortZh,
+    });
+  }
+
+  const prevBtn = document.getElementById("step-prev-btn");
+  const nextBtn = document.getElementById("step-next-btn");
+  if (prevBtn) prevBtn.disabled = currentStep <= 1;
+  if (nextBtn) nextBtn.disabled = currentStep >= 6;
+  const drawerScroll = document.querySelector("#sidebar .drawer-scroll");
+  if (drawerScroll) drawerScroll.scrollTop = 0;
+  if (currentStep === 2 && profileEditor) {
+    requestAnimationFrame(() => profileEditor.draw());
+  }
+  syncUiChrome();
+}
+
+function restoreStepHeaderText() {
+  const meta = STEP_META[currentStep];
+  const lang = getLang();
+  const ind = document.getElementById("step-indicator");
+  const title = document.getElementById("step-title");
+  const sub = document.getElementById("step-subtitle");
+  if (ind) ind.textContent = t("nav.stepIndicator", { n: currentStep });
+  if (title) title.textContent = lang === "en" ? meta.titleEn : meta.titleZh;
+  if (sub) sub.textContent = lang === "en" ? meta.subEn : meta.subZh;
+}
+
+function applyGlobalControlSearch(rawQuery) {
+  const q = String(rawQuery || "").trim().toLowerCase();
+  const clearBtn = document.getElementById("control-search-clear");
+  const emptyMsg = document.getElementById("search-empty-msg");
+  const drawerScroll = document.querySelector("#sidebar .drawer-scroll");
+  if (clearBtn) clearBtn.classList.toggle("hidden", q.length === 0);
+
+  const panels = document.querySelectorAll("[data-step-panel]");
+  const groups = document.querySelectorAll("[data-search-group]");
+
+  if (!q) {
+    groups.forEach((g) => {
+      g.classList.remove("hidden");
+      const tag = g.querySelector(".search-step-tag");
+      if (tag) tag.remove();
+    });
+    panels.forEach((p) => {
+      p.classList.toggle("hidden", parseInt(p.dataset.stepPanel, 10) !== currentStep);
+    });
+    if (emptyMsg) emptyMsg.classList.add("hidden");
+    restoreStepHeaderText();
+    if (drawerScroll) drawerScroll.scrollTop = 0;
+    return;
+  }
+
+  let matchCount = 0;
+  panels.forEach((p) => p.classList.remove("hidden"));
+  groups.forEach((g) => {
+    const kw = (g.dataset.searchKeywords || "").toLowerCase();
+    const txt = (g.textContent || "").toLowerCase();
+    const matched = kw.includes(q) || txt.includes(q);
+    g.classList.toggle("hidden", !matched);
+    const existingTag = g.querySelector(".search-step-tag");
+    if (matched) {
+      matchCount++;
+      if (!existingTag) {
+        const stepNum = parseInt(g.dataset.searchStep || "1", 10);
+        const meta = STEP_META[stepNum];
+        const tag = document.createElement("button");
+        tag.type = "button";
+        tag.className = "search-step-tag search-step-jump";
+        tag.textContent = t("nav.searchStepTag", {
+          n: stepNum,
+          name: getLang() === "en" ? meta.shortEn : meta.shortZh,
+        });
+        tag.addEventListener("click", () => setActiveStep(stepNum));
+        const head = g.querySelector(".control-card-title");
+        if (head) head.appendChild(tag);
+        else g.prepend(tag);
+      }
+    } else if (existingTag) {
+      existingTag.remove();
+    }
+  });
+
+  panels.forEach((p) => {
+    const hasVisible = Array.from(p.querySelectorAll("[data-search-group]")).some(
+      (g) => !g.classList.contains("hidden")
+    );
+    p.classList.toggle("hidden", !hasVisible);
+  });
+  const ind = document.getElementById("step-indicator");
+  const title = document.getElementById("step-title");
+  const sub = document.getElementById("step-subtitle");
+  if (ind) ind.textContent = t("nav.searchBadge");
+  if (title) title.textContent = t("nav.searchResultsTitle", { n: matchCount });
+  if (sub) sub.textContent = t("nav.searchResultsSub");
+  if (emptyMsg) emptyMsg.classList.toggle("hidden", matchCount > 0);
+  if (drawerScroll) drawerScroll.scrollTop = 0;
+}
+
+function syncUiChrome() {
+  const lang = getLang();
+
+  // 1. Sync Macro Family Grid selection
+  const famId = parseInt(macroFamilySelect.value, 10) || 0;
+  document.querySelectorAll("#macro-family-grid .family-card").forEach((card) => {
+    const isSel = parseInt(card.dataset.familyId, 10) === famId;
+    card.classList.toggle("selected", isSel);
+    card.setAttribute("aria-checked", isSel ? "true" : "false");
+  });
+
+  // 2. Sync Top-Left Brand Card Title & Description
+  const brandTitle = document.getElementById("brand-family-title");
+  const brandDesc = document.getElementById("brand-family-desc");
+  if (brandTitle && brandDesc) {
+    if (activeModelKind === "stl") {
+      brandTitle.textContent = t("brand.stlTitle");
+      brandDesc.textContent = t("brand.stlDesc");
+    } else if (activeModelKind === "gcode") {
+      brandTitle.textContent = t("brand.gcodeTitle");
+      brandDesc.textContent = t("brand.gcodeDesc");
+    } else if (activeModelKind === "coupon") {
+      brandTitle.textContent = t("brand.couponTitle");
+      brandDesc.textContent = t("brand.couponDesc");
+    } else {
+      const meta = MACRO_FAMILY_META[famId] || MACRO_FAMILY_META[0];
+      brandTitle.textContent = lang === "en" ? meta.en : meta.zh;
+      brandDesc.textContent = lang === "en" ? meta.descEn : meta.descZh;
+    }
+  }
+
+  // 3. Sync Step 2 External Model Guardrail Notice & Parametric Lock
+  const extNotice = document.getElementById("external-model-notice");
+  const extNoticeTitle = document.getElementById("external-model-notice-title");
+  const paramWrap = document.getElementById("profile-parametric-wrap");
+  const isExternal = activeModelKind === "stl" || activeModelKind === "gcode";
+  if (extNotice && extNoticeTitle) {
+    extNotice.classList.toggle("hidden", !isExternal);
+    if (isExternal) {
+      extNoticeTitle.textContent = t("profile.externalNoticeTitle", {
+        kind: activeModelKind.toUpperCase(),
+      });
+    }
+  }
+  if (paramWrap) {
+    paramWrap.classList.toggle("is-external-disabled", isExternal);
+    paramWrap.setAttribute("aria-disabled", isExternal ? "true" : "false");
+  }
+  const bottomCard = document.getElementById("bottom-config-card");
+  if (bottomCard) {
+    const isGcode = activeModelKind === "gcode";
+    bottomCard.classList.toggle("is-gcode-disabled", isGcode);
+    bottomCard.setAttribute("aria-disabled", isGcode ? "true" : "false");
+  }
+
+  // 4. Sync Stage Pill Bar & Quick Lit Button
+  const stageKey = studioStageSelect.value;
+  document.querySelectorAll("[data-stage-pill]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.stagePill === stageKey);
+  });
+  const litQuickBtn = document.getElementById("lit-quick-btn");
+  if (litQuickBtn) {
+    const isLit = Boolean(litModeToggle.checked);
+    litQuickBtn.classList.toggle("active", isLit);
+    litQuickBtn.setAttribute("aria-pressed", isLit ? "true" : "false");
+  }
+
+  // 5. Sync Clay Approx Telemetry Tag
+  const clayTag = document.getElementById("clay-approx-tag");
+  if (clayTag) {
+    clayTag.classList.toggle("hidden", !(toggleClay.checked && fullMeshDirty));
+  }
+
+  // 6. Auto-count visible warning/error badges for #ready-pill
+  const checkBadges = [
+    volumeStatusEl,
+    macroOverhangBadge,
+    overhangBadge,
+    layerHeightBadge,
+    bridgeBadge,
+    weaveZBadge,
+  ];
+  let warnCount = 0;
+  let errCount = 0;
+  for (const el of checkBadges) {
+    if (!el || el.classList.contains("hidden")) continue;
+    if (el.classList.contains("status-err")) errCount++;
+    else if (el.classList.contains("status-warn")) warnCount++;
+  }
+  if (uiChromeBootstrapped && errCount > 0 && !hadPrevErrorState) {
+    playWarn();
+  }
+  hadPrevErrorState = errCount > 0;
+
+  const totalIssues = warnCount + errCount;
+  const readyPill = document.getElementById("ready-pill");
+  const readyText = document.getElementById("ready-pill-text");
+  if (readyPill && readyText) {
+    readyPill.classList.toggle("has-err", errCount > 0);
+    readyPill.classList.toggle("has-warn", errCount === 0 && warnCount > 0);
+    readyText.textContent =
+      totalIssues > 0 ? t("right.toCheck", { n: totalIssues }) : t("right.ready");
+  }
+  const mobileRightBtn = document.getElementById("mobile-right-toggle");
+  const mobileRightLbl = document.getElementById("mobile-right-label");
+  if (mobileRightBtn && mobileRightLbl) {
+    mobileRightBtn.classList.toggle("has-err", errCount > 0);
+    mobileRightBtn.classList.toggle("has-warn", errCount === 0 && warnCount > 0);
+    mobileRightLbl.textContent =
+      totalIssues > 0 ? t("nav.mobileStatusCount", { n: totalIssues }) : t("nav.menuRight");
+  }
+  if (viewportDimsHud) {
+    viewportDimsHud.classList.toggle("has-err", errCount > 0);
+    viewportDimsHud.classList.toggle("has-warn", errCount === 0 && warnCount > 0);
+  }
+
+  // 7. Sync Bottom Dock Color Visibility, Eye State & Brush Undo Availability
+  const swA = document.getElementById("dock-swatch-a");
+  const swB = document.getElementById("dock-swatch-b");
+  if (swA) swA.style.background = colorAPicker.value;
+  if (swB) swB.style.background = colorBPicker.value;
+  const btnA = document.getElementById("dock-color-a-btn");
+  const btnB = document.getElementById("dock-color-b-btn");
+  const lblA = document.getElementById("dock-color-a-label");
+  const lblB = document.getElementById("dock-color-b-label");
+  if (btnA) {
+    btnA.classList.toggle("is-off", !showColorA);
+    btnA.setAttribute("aria-pressed", showColorA ? "true" : "false");
+  }
+  if (btnB) {
+    btnB.classList.toggle("is-off", !showColorB);
+    btnB.setAttribute("aria-pressed", showColorB ? "true" : "false");
+  }
+  if (lblA) lblA.textContent = showColorA ? t("dock.showA") : t("dock.hideA");
+  if (lblB) lblB.textContent = showColorB ? t("dock.showB") : t("dock.hideB");
+  const dockUndoBtn = document.getElementById("dock-undo-btn");
+  if (dockUndoBtn) {
+    dockUndoBtn.disabled = currentStep !== 4 || strokeHistory.length === 0;
+  }
+}
+
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, next);
+  } catch (_err) {
+    // Ignore storage errors
+  }
+  const btn = document.getElementById("theme-toggle-btn");
+  if (btn) {
+    btn.textContent = next === "dark" ? "☀" : "☾";
+    btn.title = next === "dark" ? t("top.themeLight") : t("top.themeDark");
+  }
+  if (profileEditor) profileEditor.draw();
+}
+
+function syncSfxButtonUi() {
+  const sfxBtn = document.getElementById("sfx-toggle-btn");
+  if (!sfxBtn) return;
+  const on = isSfxEnabled();
+  sfxBtn.classList.toggle("is-muted", !on);
+  sfxBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  sfxBtn.title = on ? t("top.sfxOn") : t("top.sfxOff");
+}
+
+function refreshLanguageUi() {
+  applyStaticTranslations();
+  const lang = getLang();
+  document.querySelectorAll("[data-step-short]").forEach((el) => {
+    const n = parseInt(el.dataset.stepShort, 10);
+    const meta = STEP_META[n];
+    if (meta) el.textContent = lang === "en" ? meta.shortEn : meta.shortZh;
+  });
+  syncSfxButtonUi();
+  buildMacroFamilyGrid();
+  renderMacroVariationButtons(parseInt(macroFamilySelect.value, 10) || 0);
+  syncProceduralTextureButtons();
+  syncTextureSliderLabel(activeProceduralKind >= 0 ? activeProceduralKind : 0);
+  syncRepeatXStep();
+  updateSafetyGuards();
+  syncWeaveParamsToWasm();
+  updateMacroTurboBtnLabel();
+  syncBrushHintText();
+  updateBrushCounter();
+  if (lastEngineVersion && !wasmPoisoned) {
+    wasmStatusEl.textContent = t("status.ready", { v: lastEngineVersion });
+  }
+  if (lastSummary) {
+    updateTelemetry(lastSummary);
+  }
+  if (profileEditor && typeof profileEditor.getMetrics === "function") {
+    syncProfileParametricUi(profileEditor.getMetrics());
+  }
+  setActiveStep(currentStep);
+  syncUiChrome();
+  if (typeof window._syncFocusCanvasBtn === "function") window._syncFocusCanvasBtn();
+}
+
+function initTaoiUiChrome() {
+  document.title = `Halftone Sculpt Studio — Phase ${APP_PHASE}`;
+  const phasePill = document.getElementById("phase-pill");
+  if (phasePill) phasePill.textContent = `PHASE ${APP_PHASE}`;
+
+  // Theme init (Warm Stone Light default)
+  let savedTheme = "light";
+  try {
+    const tVal = localStorage.getItem(THEME_STORAGE_KEY);
+    if (tVal === "dark" || tVal === "light") savedTheme = tVal;
+  } catch (_err) {}
+  applyTheme(savedTheme);
+
+  // Step Rail & Prev/Next
+  document.querySelectorAll("[data-step]").forEach((btn) => {
+    btn.addEventListener("click", () => setActiveStep(parseInt(btn.dataset.step, 10)));
+  });
+  document.getElementById("step-prev-btn")?.addEventListener("click", () => setActiveStep(currentStep - 1));
+  document.getElementById("step-next-btn")?.addEventListener("click", () => setActiveStep(currentStep + 1));
+
+  // Global Cross-Step Search
+  const searchInput = document.getElementById("control-search");
+  const searchClear = document.getElementById("control-search-clear");
+  searchInput?.addEventListener("input", () => applyGlobalControlSearch(searchInput.value));
+  searchClear?.addEventListener("click", () => {
+    if (searchInput) searchInput.value = "";
+    applyGlobalControlSearch("");
+    searchInput?.focus();
+  });
+
+  // Step 2 External Model Guardrail Switch Button
+  document.getElementById("switch-to-vessel-btn")?.addEventListener("click", () => {
+    tabVessel.click();
+    setActiveStep(2);
+  });
+
+  // Stage Pill Bar -> sync to #studio-stage-select
+  document.querySelectorAll("[data-stage-pill]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      studioStageSelect.value = btn.dataset.stagePill;
+      studioStageSelect.dispatchEvent(new Event("change"));
+      syncUiChrome();
+    });
+  });
+
+  // Top-Right Toolbar: Language, Quick Lit, Theme, Guide
+  document.getElementById("lang-toggle-btn")?.addEventListener("click", () => {
+    toggleLang();
+    refreshLanguageUi();
+  });
+  document.getElementById("lit-quick-btn")?.addEventListener("click", () => {
+    litModeToggle.checked = !litModeToggle.checked;
+    litModeToggle.dispatchEvent(new Event("change"));
+    syncUiChrome();
+  });
+  document.getElementById("theme-toggle-btn")?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    applyTheme(cur === "dark" ? "light" : "dark");
+  });
+  syncSfxButtonUi();
+  document.getElementById("sfx-toggle-btn")?.addEventListener("click", () => {
+    toggleSfx();
+    syncSfxButtonUi();
+  });
+  const guideModal = document.getElementById("guide-modal");
+  document.getElementById("guide-btn")?.addEventListener("click", () => guideModal?.classList.remove("hidden"));
+  document.getElementById("guide-close-btn")?.addEventListener("click", () => guideModal?.classList.add("hidden"));
+  guideModal?.addEventListener("click", (evt) => {
+    if (evt.target === guideModal) guideModal.classList.add("hidden");
+  });
+
+  // Bottom Floating Dock Controls
+  document.getElementById("dock-undo-btn")?.addEventListener("click", () => brushUndoBtn.click());
+  document.getElementById("dock-color-a-btn")?.addEventListener("click", () => {
+    showColorA = !showColorA;
+    applyLayerVisibility();
+  });
+  document.getElementById("dock-color-b-btn")?.addEventListener("click", () => {
+    showColorB = !showColorB;
+    applyLayerVisibility();
+  });
+  const exportBtn = document.getElementById("dock-export-btn");
+  const exportPop = document.getElementById("dock-export-popover");
+  exportBtn?.addEventListener("click", (evt) => {
+    evt.stopPropagation();
+    const open = exportPop.classList.toggle("hidden");
+    exportBtn.setAttribute("aria-expanded", open ? "false" : "true");
+  });
+  document.getElementById("dock-export-3mf")?.addEventListener("click", () => {
+    exportPop?.classList.add("hidden");
+    handleExport3mf();
+  });
+  document.getElementById("dock-export-gcode")?.addEventListener("click", () => {
+    exportPop?.classList.add("hidden");
+    handleExportGcode();
+  });
+  document.getElementById("dock-export-png")?.addEventListener("click", () => {
+    exportPop?.classList.add("hidden");
+    exportPngBtn?.click();
+  });
+  document.getElementById("dock-export-video")?.addEventListener("click", () => {
+    exportPop?.classList.add("hidden");
+    setActiveStep(6);
+    exportVideoBtn?.click();
+  });
+  document.getElementById("stage-more-btn")?.addEventListener("click", () => {
+    setActiveStep(6);
+    if (window.innerWidth < 1360) {
+      document.body.classList.remove("drawer-right-open");
+      document.body.classList.add("drawer-left-open");
+    }
+  });
+  document.addEventListener("click", (evt) => {
+    if (exportPop && !exportPop.classList.contains("hidden") && !exportPop.contains(evt.target) && evt.target !== exportBtn) {
+      exportPop.classList.add("hidden");
+      exportBtn?.setAttribute("aria-expanded", "false");
+    }
+  });
+  const closeMobileDrawers = () => {
+    document.body.classList.remove("drawer-left-open", "drawer-right-open");
+  };
+
+  window.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape") {
+      exportPop?.classList.add("hidden");
+      guideModal?.classList.add("hidden");
+      closeMobileDrawers();
+      if (searchInput && searchInput.value) {
+        searchInput.value = "";
+        applyGlobalControlSearch("");
+      }
+    }
+  });
+
+  // Mobile / Narrow-Screen Drawer Toggles (< 1360px) & Close Actions
+  document.getElementById("mobile-left-toggle")?.addEventListener("click", () => {
+    const open = document.body.classList.toggle("drawer-left-open");
+    if (open) document.body.classList.remove("drawer-right-open");
+  });
+  document.getElementById("mobile-right-toggle")?.addEventListener("click", () => {
+    const open = document.body.classList.toggle("drawer-right-open");
+    if (open) document.body.classList.remove("drawer-left-open");
+  });
+  document.getElementById("left-drawer-close-btn")?.addEventListener("click", closeMobileDrawers);
+  document.getElementById("right-drawer-close-btn")?.addEventListener("click", closeMobileDrawers);
+  viewport?.addEventListener("pointerdown", () => {
+    if (document.body.classList.contains("drawer-left-open") || document.body.classList.contains("drawer-right-open")) {
+      closeMobileDrawers();
+    }
+  });
+
+  // Desktop Focus Canvas Mode (>= 1360px)
+  const focusBtn = document.getElementById("focus-canvas-btn");
+  const focusLabel = document.getElementById("focus-canvas-label");
+  const syncFocusCanvasBtn = () => {
+    const isFocus = document.body.classList.contains("canvas-focus-mode");
+    if (focusBtn) {
+      focusBtn.classList.toggle("active", isFocus);
+      focusBtn.setAttribute("aria-pressed", isFocus ? "true" : "false");
+      focusBtn.title = isFocus ? t("top.showPanels") : t("top.focusCanvas");
+    }
+    if (focusLabel) {
+      focusLabel.textContent = isFocus ? t("top.showPanels") : t("top.focusCanvas");
+    }
+  };
+  focusBtn?.addEventListener("click", () => {
+    document.body.classList.toggle("canvas-focus-mode");
+    syncFocusCanvasBtn();
+  });
+  window._syncFocusCanvasBtn = syncFocusCanvasBtn;
+
+  // Clickable HUD dims chip opens status panel when drawers are collapsed / narrow
+  viewportDimsHud?.addEventListener("click", () => {
+    if (window.innerWidth < 1360) {
+      document.body.classList.remove("drawer-left-open");
+      document.body.classList.toggle("drawer-right-open");
+    } else if (document.body.classList.contains("canvas-focus-mode")) {
+      document.body.classList.remove("canvas-focus-mode");
+      syncFocusCanvasBtn();
+    }
+  });
+
+  initTactileFeedbackAndSfx();
+  refreshLanguageUi();
+  uiChromeBootstrapped = true;
+}
+
+function findSliderReadoutEl(rangeEl) {
+  if (!rangeEl) return null;
+  if (rangeEl.id) {
+    const byValue = document.getElementById(rangeEl.id.replace(/-(slider)$/, "-value"));
+    if (byValue) return byValue;
+    const byVal = document.getElementById(`${rangeEl.id}-val`);
+    if (byVal) return byVal;
+  }
+  const prev = rangeEl.previousElementSibling;
+  if (prev?.classList?.contains("control-row")) {
+    return prev.querySelector(".mono");
+  }
+  return rangeEl.parentElement?.querySelector(".mono") || null;
+}
+
+function updateSliderReadoutImmediate(rangeEl, readoutEl) {
+  if (!rangeEl || !readoutEl) return;
+  const v = parseFloat(rangeEl.value);
+  if (!Number.isFinite(v)) return;
+  switch (rangeEl.id) {
+    case "macro-squareness-slider":
+    case "macro-amp-slider":
+    case "macro-sharp-slider":
+    case "np-amp-slider":
+    case "np-twist-slider":
+    case "weave-amp-slider":
+    case "brush-strength-slider":
+    case "resample-slider":
+    case "lit-intensity-slider":
+      readoutEl.textContent = v.toFixed(1);
+      break;
+    case "macro-rounding-slider":
+    case "macro-global-twist-slider":
+    case "macro-fam-twist-slider":
+    case "step-depth-slider":
+    case "contrast-slider":
+    case "micro-amp-slider":
+    case "wall-thickness-slider":
+    case "seam-tuck-slider":
+    case "layer-height-slider":
+    case "perf-thresh-slider":
+    case "weave-crest-flow":
+    case "weave-valley-flow":
+    case "weave-z-amp-slider":
+    case "weave-droop-slider":
+    case "pat-push-slider":
+    case "pat-width-slider":
+    case "tex-rib-slider":
+    case "lit-trans-a-slider":
+    case "lit-trans-b-slider":
+      readoutEl.textContent = v.toFixed(2);
+      break;
+    case "macro-base-fade-slider":
+    case "macro-rim-fade-slider":
+    case "perf-base-slider":
+    case "perf-rim-slider":
+      readoutEl.textContent = `${Math.round(v)}mm`;
+      break;
+    case "quality-prime-tail-slider":
+    case "quality-post-swap-slider":
+    case "bottom-thickness-slider":
+      readoutEl.textContent = `${v.toFixed(1)}mm`;
+      break;
+    case "bottom-hole-slider":
+      readoutEl.textContent = `${Math.round(v)}mm`;
+      break;
+    case "cool-p1-slider":
+    case "cool-p2-slider":
+    case "cool-slowdown-slider":
+    case "lit-z-slider":
+    case "lit-beam-softness-slider":
+    case "lit-proj-intensity-slider":
+      readoutEl.textContent = `${Math.round(v)}%`;
+      break;
+    case "cool-overhang-deg-slider":
+      readoutEl.textContent = `${Math.round(v)}°`;
+      break;
+    case "lit-temp-slider":
+      readoutEl.textContent = `${Math.round(v)}K`;
+      break;
+    case "repeat-x-slider":
+      readoutEl.textContent = parseInt(projectionSelect.value, 10) === 0 ? String(Math.round(v)) : v.toFixed(1);
+      break;
+    default:
+      if (rangeEl.id !== "studio-time-slider") {
+        readoutEl.textContent = String(Math.round(v));
+      }
+      break;
+  }
+}
+
+function initTactileFeedbackAndSfx() {
+  let activeReadout = null;
+
+  const clearActiveReadout = () => {
+    if (activeReadout) {
+      activeReadout.classList.remove("is-dragging-val");
+      activeReadout = null;
+    }
+  };
+
+  document.addEventListener("pointerdown", (evt) => {
+    const target = evt.target;
+    if (!(target instanceof HTMLInputElement) || target.type !== "range") return;
+    clearActiveReadout();
+    const readout = findSliderReadoutEl(target);
+    if (readout) {
+      readout.classList.add("is-dragging-val");
+      activeReadout = readout;
+    }
+  });
+
+  document.addEventListener("input", (evt) => {
+    const target = evt.target;
+    if (!(target instanceof HTMLInputElement) || target.type !== "range") return;
+    const readout = findSliderReadoutEl(target);
+    if (readout) {
+      readout.classList.add("is-dragging-val");
+      activeReadout = readout;
+      updateSliderReadoutImmediate(target, readout);
+    }
+    const min = parseFloat(target.min || "0");
+    const max = parseFloat(target.max || "1");
+    const val = parseFloat(target.value || "0");
+    const norm = max > min ? (val - min) / (max - min) : 0.5;
+    playTick(norm);
+  });
+
+  window.addEventListener("pointerup", clearActiveReadout);
+  window.addEventListener("pointercancel", clearActiveReadout);
+  document.addEventListener("change", (evt) => {
+    const target = evt.target;
+    if (target instanceof HTMLInputElement && target.type === "range") {
+      clearActiveReadout();
+      return;
+    }
+    if (
+      (target instanceof HTMLInputElement && target.type === "checkbox") ||
+      target instanceof HTMLSelectElement
+    ) {
+      playClick();
+    }
+  });
+
+  document.addEventListener("click", (evt) => {
+    const el = evt.target?.closest?.(
+      "button, .family-card, .view-chip, .upload-btn, .dropzone"
+    );
+    if (!el || el.id === "sfx-toggle-btn") return;
+    if (el.tagName === "BUTTON" && el.disabled) return;
+    playClick();
+  });
+}
+
+function syncProfileParametricUi(metrics) {
+  if (!metrics) return;
+  const hSlider = document.getElementById("profile-height-slider");
+  const hVal = document.getElementById("profile-height-value");
+  const mSlider = document.getElementById("profile-max-diam-slider");
+  const mVal = document.getElementById("profile-max-diam-value");
+  const tSlider = document.getElementById("profile-top-diam-slider");
+  const tVal = document.getElementById("profile-top-diam-value");
+  const bSlider = document.getElementById("profile-base-diam-slider");
+  const bVal = document.getElementById("profile-base-diam-value");
+
+  if (hSlider && hVal) {
+    hSlider.value = String(Math.round(metrics.totalHeightMm));
+    hVal.textContent = String(Math.round(metrics.totalHeightMm));
+  }
+  if (mSlider && mVal) {
+    mSlider.value = String(Math.round(metrics.maxDiameterMm));
+    mVal.textContent = String(Math.round(metrics.maxDiameterMm));
+  }
+  if (tSlider && tVal) {
+    tSlider.value = String(Math.round(metrics.topDiameterMm));
+    tVal.textContent = String(Math.round(metrics.topDiameterMm));
+  }
+  if (bSlider && bVal) {
+    bSlider.value = String(Math.round(metrics.baseDiameterMm));
+    bVal.textContent = String(Math.round(metrics.baseDiameterMm));
+  }
+
+  const nodeBadge = document.getElementById("profile-node-badge");
+  const nodeEmpty = document.getElementById("profile-node-empty");
+  const nodeInputs = document.getElementById("profile-node-inputs");
+  const nodeR = document.getElementById("profile-node-r-input");
+  const nodeZ = document.getElementById("profile-node-z-input");
+  const hasNode = metrics.selectedIndex >= 0 && metrics.selectedPoint;
+
+  if (nodeBadge) {
+    nodeBadge.classList.toggle("hidden", !hasNode);
+    if (hasNode) nodeBadge.textContent = t("profile.nodeBadge", { n: metrics.selectedIndex + 1 });
+  }
+  if (nodeEmpty) nodeEmpty.classList.toggle("hidden", Boolean(hasNode));
+  if (nodeInputs) nodeInputs.classList.toggle("hidden", !hasNode);
+  if (hasNode && nodeR && nodeZ) {
+    if (document.activeElement !== nodeR) nodeR.value = metrics.selectedPoint.r.toFixed(1);
+    if (document.activeElement !== nodeZ) nodeZ.value = metrics.selectedPoint.z.toFixed(1);
+    nodeZ.disabled = metrics.selectedIndex === 0;
+  }
+}
+
+function initProfileParametricControls() {
+  const snapBtn = document.getElementById("profile-snap-toggle");
+  snapBtn?.addEventListener("click", () => {
+    if (!profileEditor) return;
+    const next = !profileEditor.snapEnabled;
+    profileEditor.setSnapEnabled(next);
+    snapBtn.classList.toggle("active", next);
+    snapBtn.setAttribute("aria-pressed", next ? "true" : "false");
+  });
+
+  document.querySelectorAll("#profile-grid-step [data-grid-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!profileEditor) return;
+      const step = parseInt(btn.dataset.gridStep, 10) || 5;
+      profileEditor.setGridStep(step);
+      document.querySelectorAll("#profile-grid-step [data-grid-step]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+    });
+  });
+
+  document.getElementById("profile-height-slider")?.addEventListener("input", (evt) => {
+    profileEditor?.setTotalHeight(parseFloat(evt.target.value));
+  });
+  document.getElementById("profile-max-diam-slider")?.addEventListener("input", (evt) => {
+    profileEditor?.setMaxDiameter(parseFloat(evt.target.value));
+  });
+  document.getElementById("profile-top-diam-slider")?.addEventListener("input", (evt) => {
+    profileEditor?.setTopDiameter(parseFloat(evt.target.value));
+  });
+  document.getElementById("profile-base-diam-slider")?.addEventListener("input", (evt) => {
+    profileEditor?.setBaseDiameter(parseFloat(evt.target.value));
+  });
+
+  const nodeR = document.getElementById("profile-node-r-input");
+  const nodeZ = document.getElementById("profile-node-z-input");
+  const commitNodeCoords = () => {
+    if (!profileEditor || !nodeR || !nodeZ) return;
+    profileEditor.setSelectedPointCoords(parseFloat(nodeR.value), parseFloat(nodeZ.value));
+  };
+  nodeR?.addEventListener("change", commitNodeCoords);
+  nodeZ?.addEventListener("change", commitNodeCoords);
+  nodeR?.addEventListener("input", commitNodeCoords);
+  nodeZ?.addEventListener("input", commitNodeCoords);
+
+  document.getElementById("profile-smooth-btn")?.addEventListener("click", () => {
+    profileEditor?.smoothCurve();
+    appendLog("Profile Curve: Smoothed intermediate control points");
+  });
+  document.getElementById("profile-even-z-btn")?.addEventListener("click", () => {
+    profileEditor?.evenZSpacing();
+    appendLog("Profile Curve: Redistributed Z heights evenly");
+  });
+  document.getElementById("profile-flip-z-btn")?.addEventListener("click", () => {
+    profileEditor?.flipVertical();
+    appendLog("Profile Curve: Flipped vertically");
+  });
+
+  document.querySelectorAll("#bottom-mode-bar [data-bottom-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeBottomMode = parseInt(btn.dataset.bottomMode, 10) || 0;
+      syncBottomConfigToWasm();
+      if (toggleClay.checked) {
+        toggleClay.checked = false;
+        applyLayerVisibility();
+      }
+      schedulePipelineUpdate();
+    });
+  });
+
+  document.getElementById("bottom-thickness-slider")?.addEventListener("input", () => {
+    syncBottomConfigToWasm();
+    if (activeBottomMode !== 0) schedulePipelineUpdate();
+  });
+  document.getElementById("bottom-hole-slider")?.addEventListener("input", () => {
+    syncBottomConfigToWasm();
+    if (activeBottomMode === 2) schedulePipelineUpdate();
+  });
+  document.querySelectorAll("[data-bottom-hole]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const holeSlider = document.getElementById("bottom-hole-slider");
+      if (holeSlider) holeSlider.value = btn.dataset.bottomHole;
+      syncBottomConfigToWasm();
+      if (activeBottomMode === 2) schedulePipelineUpdate();
+    });
+  });
+
+  syncBottomConfigToWasm();
+  if (profileEditor && typeof profileEditor.getMetrics === "function") {
+    syncProfileParametricUi(profileEditor.getMetrics());
+  }
+}
+
 // --- Bootstrap WASM ---
 async function bootstrap() {
   try {
+    initTaoiUiChrome();
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_8",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_9_b3",
         import.meta.url
       ),
     });
 
     const info = get_engine_info();
-    wasmStatusEl.textContent = `READY v${info.version}`;
+    lastEngineVersion = info.version;
+    wasmStatusEl.textContent = t("status.ready", { v: info.version });
     wasmStatusEl.className = "value status-ok";
     addBuildVolume(...info.build_volume_mm);
 
     engine = new StudioEngine();
     profileEditor = new ProfileEditor(
       document.getElementById("profile-canvas"),
-      scheduleVesselUpdate
+      scheduleVesselUpdate,
+      {
+        onUiSync: syncProfileParametricUi,
+        onSnapTick: (norm) => playTick(norm),
+      }
     );
+    initProfileParametricControls();
     initGcodeTemplates();
     engine.set_procedural_texture(0, 4, 42, 0.16);
     renderEngineTextureThumbnail();
@@ -2441,14 +3498,17 @@ async function bootstrap() {
     updateSafetyGuards();
     renderMacroVariationButtons(0);
     syncMacroShapeParamsToWasm();
+    syncBottomConfigToWasm();
     syncWeaveParamsToWasm();
     syncCoolingConfigToWasm();
     syncPrintQualityToWasm();
     syncFilamentFinishesFromUi();
+    syncLitAppearanceToWasm();
     syncLitModeFromUi();
 
-    appendLog(`Phase 8.8 Lampshade Fine + Internal Prime Tail ready (${info.printer_model})`);
+    appendLog(`Phase ${APP_PHASE} TAOI Studio UI ready (${info.printer_model})`);
     rebuildVesselFromEditor(profileEditor.getFlatControlPoints());
+    syncUiChrome();
   } catch (err) {
     wasmStatusEl.textContent = "ERROR";
     wasmStatusEl.className = "value status-err";

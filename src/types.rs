@@ -235,6 +235,20 @@ pub struct SolidMesh {
     pub indices: Vec<u32>,
 }
 
+impl SolidMesh {
+    /// Appends another `SolidMesh` into this mesh with index offsetting.
+    pub fn append(&mut self, other: &SolidMesh) {
+        if other.indices.is_empty() {
+            return;
+        }
+        let base_vertex = (self.positions.len() / 3) as u32;
+        self.positions.extend_from_slice(&other.positions);
+        self.normals.extend_from_slice(&other.normals);
+        self.indices
+            .extend(other.indices.iter().map(|&idx| idx + base_vertex));
+    }
+}
+
 /// Lightweight smooth clay surface mesh (with per-vertex color for Widen heatmap)
 /// used for 60fps interactive 3D sculpting and fast raycasting.
 #[derive(Debug, Clone, Default)]
@@ -261,4 +275,7 @@ pub struct SceneSummary {
     pub ir_segment_count: usize,
     pub max_macro_overhang_deg: f32,
     pub macro_overhang_level: u8,
+    pub bottom_hole_effective_mm: f32,
+    pub bottom_hole_clamped: bool,
+    pub bottom_warning: String,
 }

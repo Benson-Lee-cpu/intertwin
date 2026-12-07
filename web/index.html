@@ -1,133 +1,151 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
-  <title>Halftone Sculpt Studio — Phase 8.8</title>
-  <link rel="stylesheet" href="./styles.css?v=phase8_8" />
+  <title>Halftone Sculpt Studio — Phase 8.9</title>
+  <link rel="stylesheet" href="./styles.css?v=phase8_9_b3" />
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
       }
     }
   </script>
 </head>
 <body>
   <div id="app">
-    <aside id="sidebar">
-      <header class="panel-header">
-        <div class="title-row">
-          <h1>HALFTONE SCULPT</h1>
-          <span class="badge">PHASE 8.8</span>
-        </div>
-        <p class="subtitle">Clay Sculpt + Mural Halftone / Bambu X2D</p>
-      </header>
+    <!-- Full-Bleed 3D Viewport -->
+    <main id="viewport"></main>
 
-      <section class="panel-section">
-        <div class="section-header-row">
-          <h2>1. MODEL SOURCE</h2>
-          <button id="fit-view-btn" class="mini-btn fit-btn" type="button" title="自動將相機取景對準目前模型">Fit View</button>
-        </div>
-        <div class="tab-bar" role="tablist" aria-label="Model source">
-          <button id="tab-vessel" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-vessel">Vessel</button>
-          <button id="tab-stl" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-stl">Import STL</button>
-          <button id="tab-gcode" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-gcode">Import G-code</button>
-        </div>
+    <!-- Viewport Safe Zone HUD (Centered between Left & Right Floating Panels) -->
+    <div class="viewport-safe-top">
+      <div id="viewport-dims-hud" class="viewport-dims-hud mono" aria-live="polite">
+        <span class="dims-dot"></span>
+        <span id="viewport-dims-text">— × — × — mm</span>
+      </div>
+      <div id="viewport-oob-banner" class="viewport-oob-banner mono hidden" role="alert" data-i18n="status.oob">超出 X2D 列印範圍</div>
+    </div>
 
-        <div id="panel-vessel" class="tab-panel" role="tabpanel" aria-labelledby="tab-vessel">
-          <div class="form-lib-row">
-            <select id="form-preset-select" class="full-select" aria-label="Preset vessel form">
-              <optgroup label="植栽 / 花器類 (Planters)">
-                <option value="cylinder">Cylinder（直柱）</option>
-                <option value="tapered_pot">Tapered Pot（錐盆）</option>
-                <option value="squat_bowl">Squat Bowl（矮寬盆）</option>
-                <option value="ribbed_planter">Ribbed Planter（束腰盆）</option>
-              </optgroup>
-              <optgroup label="燈罩 / 雕塑類 (Lamps &amp; Sculpt)">
-                <option value="lantern">Lantern（燈籠）</option>
-                <option value="hourglass">Hourglass（沙漏）</option>
-                <option value="bulb">Bulb（球瓶）</option>
-                <option value="pagoda">Pagoda（寶塔）</option>
-                <option value="tulip">Tulip（鬱金香）</option>
-                <option value="urn">Urn（古典甕）</option>
-                <option value="flared_vase">Flared Vase（喇叭瓶）</option>
-                <option value="organic_torso" selected>Organic Torso（流線扭瓶）</option>
-              </optgroup>
-            </select>
-            <button id="surprise-btn" class="mini-btn surprise-btn" type="button" title="物理防呆隨機組合器型、紋理與配色">Surprise</button>
-            <button id="coupon-btn" class="mini-btn coupon-btn" type="button" title="生成 25%/40%/55%/70% 階梯深度校正測試片">Coupon</button>
+    <!-- Mobile / Narrow-Screen Drawer Toggles (< 1360px) -->
+    <div class="mobile-drawer-bar">
+      <button id="mobile-left-toggle" class="toolbar-pill-btn" type="button">
+        <span id="mobile-left-label">步驟 1 · 形體</span>
+      </button>
+      <button id="mobile-right-toggle" class="toolbar-pill-btn mobile-status-btn" type="button">
+        <span id="mobile-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="mobile-right-label" data-i18n="nav.menuRight">狀態</span>
+      </button>
+    </div>
+
+    <!-- 1. Top-Left Brand Card -->
+    <header id="brand-card" class="floating-panel">
+      <div class="brand-kicker">
+        <span class="brand-mark">
+          <span class="brand-dot"></span>
+          <span data-i18n="app.title">Halftone Sculpt Studio</span>
+        </span>
+        <span id="phase-pill" class="phase-pill">PHASE 8.9</span>
+      </div>
+      <h1 id="brand-family-title">純曲線基準</h1>
+      <p id="brand-family-desc">由 2D 輪廓曲線與水平截面直接定義的純淨旋轉器型。</p>
+    </header>
+
+    <!-- 2. Left Vertical 6-Step Rail -->
+    <nav id="step-rail" aria-label="Design workflow steps">
+      <div class="floating-panel step-rail-card">
+        <button class="step-pill-btn active" data-step="1" type="button" aria-current="step">
+          <span class="step-num">1</span>
+          <span class="step-label" data-step-short="1">形體</span>
+        </button>
+        <button class="step-pill-btn" data-step="2" type="button">
+          <span class="step-num">2</span>
+          <span class="step-label" data-step-short="2">輪廓</span>
+        </button>
+        <button class="step-pill-btn" data-step="3" type="button">
+          <span class="step-num">3</span>
+          <span class="step-label" data-step-short="3">表面</span>
+        </button>
+        <button class="step-pill-btn" data-step="4" type="button">
+          <span class="step-num">4</span>
+          <span class="step-label" data-step-short="4">雕塑</span>
+        </button>
+        <button class="step-pill-btn" data-step="5" type="button">
+          <span class="step-num">5</span>
+          <span class="step-label" data-step-short="5">列印</span>
+        </button>
+        <button class="step-pill-btn" data-step="6" type="button">
+          <span class="step-num">6</span>
+          <span class="step-label" data-step-short="6">展示</span>
+        </button>
+      </div>
+      <button id="surprise-btn" class="rail-bottom-btn" type="button" title="物理防呆隨機組合器型、紋理與配色">
+        <span>✦</span>
+        <span data-i18n="nav.surprise">隨機靈感</span>
+      </button>
+    </nav>
+
+    <!-- 3. Left Main Parameter Drawer (#sidebar preserved for recording lock) -->
+    <aside id="sidebar" class="floating-panel" aria-label="Parameter controls">
+      <div class="drawer-header">
+        <div class="drawer-header-top">
+          <div id="step-indicator" class="step-kicker">步驟 1 / 6</div>
+          <button id="left-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
+        </div>
+        <h2 id="step-title">巨觀形體與來源</h2>
+        <p id="step-subtitle">選擇 15 種巨觀形體家族、調整水平截面，或匯入外部 STL / G-code。</p>
+        <div class="search-wrap">
+          <input
+            id="control-search"
+            type="search"
+            autocomplete="off"
+            aria-label="Find a control"
+            data-i18n-placeholder="nav.searchPlaceholder"
+            placeholder="搜尋控制項… (如: 層高、鏤空、風扇)"
+          />
+          <button id="control-search-clear" class="hidden" type="button" aria-label="Clear search">×</button>
+        </div>
+      </div>
+
+      <div class="drawer-scroll">
+        <div id="search-empty-msg" class="search-empty-msg hidden" data-i18n="nav.searchNoResult">找不到符合的控制項</div>
+
+        <!-- ==================== STEP 1: SHAPE & SOURCE ==================== -->
+        <section class="step-panel" data-step-panel="1">
+          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="source vessel stl gcode import 來源 器皿 匯入">
+            <div class="tab-bar" role="tablist" aria-label="Model source">
+              <button id="tab-vessel" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-vessel" data-i18n="source.tabVessel">參數器皿</button>
+              <button id="tab-stl" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-stl" data-i18n="source.tabStl">STL</button>
+              <button id="tab-gcode" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-gcode" data-i18n="source.tabGcode">G-code</button>
+            </div>
+            <div id="panel-vessel" class="tab-panel" role="tabpanel" aria-labelledby="tab-vessel"></div>
+            <div id="panel-stl" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-stl">
+              <label id="stl-dropzone" class="dropzone" for="stl-file-input" role="button" tabindex="0">
+                <span class="drop-title" data-i18n="source.stlTitle">點擊或拖放 .STL 檔案</span>
+                <span class="drop-sub" data-i18n="source.stlSub">支援 Binary / ASCII，自動置中貼底</span>
+              </label>
+              <input id="stl-file-input" type="file" accept=".stl,.STL" hidden />
+              <div id="stl-filename" class="mono muted-line" data-i18n="source.stlEmpty">尚未載入外部模型</div>
+            </div>
+            <div id="panel-gcode" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-gcode">
+              <label id="gcode-dropzone" class="dropzone" for="gcode-file-input" role="button" tabindex="0">
+                <span class="drop-title" data-i18n="source.gcodeTitle">點擊或拖放 .GCODE 檔案</span>
+                <span class="drop-sub" data-i18n="source.gcodeSub">直轉 ToolpathIR，支援 T0/T1 雙色與 ΔE 線寬反算</span>
+              </label>
+              <input id="gcode-file-input" type="file" accept=".gcode,.gco,.nc,.txt,.GCODE" hidden />
+              <div id="gcode-filename" class="mono muted-line" data-i18n="source.gcodeEmpty">尚未載入外部 G-code</div>
+            </div>
           </div>
-          <canvas id="profile-canvas" width="268" height="148" role="img" aria-label="2D vessel profile curve editor"></canvas>
-          <p class="hint">拖曳控制點塑形・雙擊新增點・右鍵刪除點・12 組器型庫</p>
-        </div>
 
-        <div id="panel-stl" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-stl">
-          <label id="stl-dropzone" class="dropzone" for="stl-file-input" role="button" tabindex="0">
-            <span class="drop-title">點擊或拖放 .STL 檔案</span>
-            <span class="drop-sub">支援 Binary / ASCII，自動置中貼底</span>
-          </label>
-          <input id="stl-file-input" type="file" accept=".stl,.STL" hidden />
-          <div id="stl-filename" class="mono muted-line">尚未載入外部模型</div>
-        </div>
-
-        <div id="panel-gcode" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-gcode">
-          <label id="gcode-dropzone" class="dropzone" for="gcode-file-input" role="button" tabindex="0">
-            <span class="drop-title">點擊或拖放 .GCODE 檔案</span>
-            <span class="drop-sub">直轉 ToolpathIR，支援 T0/T1 雙色與 ΔE 線寬反算</span>
-          </label>
-          <input id="gcode-file-input" type="file" accept=".gcode,.gco,.nc,.txt,.GCODE" hidden />
-          <div id="gcode-filename" class="mono muted-line">尚未載入外部 G-code</div>
-        </div>
-
-        <!-- [UI-HIERARCHY: L1=Shape | L2=Cross-Section Modulator + 6 Macro Shape Families + Overhang Guard] -->
-        <details class="tpl-details" data-ui-section="macro-shape" open>
-          <summary>MACRO SHAPE &amp; CROSS-SECTION（6 大形體家族）</summary>
-          <div class="tpl-body">
-            <div class="control-row">
-              <label for="macro-cross-select">Cross-Section</label>
-              <select id="macro-cross-select">
-                <option value="0" selected>Circle（正圓）</option>
-                <option value="1">Superellipse（圓角方柱）</option>
-                <option value="2">Polygon（圓角多邊形）</option>
-              </select>
+          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="macro shape family accordion scalloped twist bamboo rings tiers masonry pine cone diamond studs gothic tulip draped organic 巨觀 形體 家族 手風琴 竹節 鑽石 哥德 垂墜">
+            <div class="control-card-title">
+              <span data-i18n="shape.familyLabel">巨觀形體家族（15 種）</span>
             </div>
-
-            <div id="macro-square-wrap" class="hidden">
-              <div class="control-row">
-                <label for="macro-squareness-slider">Squareness (n)</label>
-                <span id="macro-squareness-value" class="mono">6.0</span>
-              </div>
-              <input id="macro-squareness-slider" type="range" min="2.0" max="10.0" step="0.2" value="6.0" />
-            </div>
-
-            <div id="macro-poly-wrap" class="dual-col hidden">
-              <div>
-                <div class="control-row">
-                  <label for="macro-sides-slider">Sides</label>
-                  <span id="macro-sides-value" class="mono">6</span>
-                </div>
-                <input id="macro-sides-slider" type="range" min="3" max="12" step="1" value="6" />
-              </div>
-              <div>
-                <div class="control-row">
-                  <label for="macro-rounding-slider">Round</label>
-                  <span id="macro-rounding-value" class="mono">0.35</span>
-                </div>
-                <input id="macro-rounding-slider" type="range" min="0.05" max="1.00" step="0.05" value="0.35" />
-              </div>
-            </div>
-
-            <div class="control-row">
-              <label for="macro-global-twist-slider">Global Twist (turns)</label>
-              <span id="macro-global-twist-value" class="mono">0.00</span>
-            </div>
-            <input id="macro-global-twist-slider" type="range" min="-1.50" max="1.50" step="0.05" value="0.00" />
-
-            <div class="sub-divider">MACRO SHAPE FAMILY</div>
-            <select id="macro-family-select" class="full-select" aria-label="Macro shape family">
+            <div id="macro-family-grid" class="family-grid" role="radiogroup" aria-label="Macro shape family grid"></div>
+            <!-- Native select kept hidden & synced bidirectionally for WASM logic -->
+            <select id="macro-family-select" class="full-select hidden" aria-label="Macro shape family">
               <optgroup label="1. 平滑基準 (Base)">
                 <option value="0" selected>Pure Profile（純 2D 曲線＋截面）</option>
               </optgroup>
@@ -160,7 +178,7 @@
             <div id="macro-variations-row" class="variation-row hidden"></div>
 
             <div class="control-row">
-              <label for="macro-amp-slider">Macro Amp (mm)</label>
+              <label for="macro-amp-slider" data-i18n="shape.amp">巨觀振幅 (mm)</label>
               <span id="macro-amp-value" class="mono">0.0</span>
             </div>
             <input id="macro-amp-slider" type="range" min="0.0" max="16.0" step="0.2" value="0.0" />
@@ -168,21 +186,21 @@
             <div class="tri-col">
               <div>
                 <div class="control-row">
-                  <label for="macro-freq-x-slider">Freq X</label>
+                  <label for="macro-freq-x-slider" data-i18n="shape.freqX">環向頻率</label>
                   <span id="macro-freq-x-value" class="mono">12</span>
                 </div>
                 <input id="macro-freq-x-slider" type="range" min="2" max="48" step="1" value="12" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="macro-freq-z-slider">Freq Z</label>
+                  <label for="macro-freq-z-slider" data-i18n="shape.freqZ">軸向頻率</label>
                   <span id="macro-freq-z-value" class="mono">5</span>
                 </div>
                 <input id="macro-freq-z-slider" type="range" min="1" max="24" step="1" value="5" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="macro-sharp-slider">Sharp</label>
+                  <label for="macro-sharp-slider" data-i18n="shape.sharp">銳利度</label>
                   <span id="macro-sharp-value" class="mono">1.2</span>
                 </div>
                 <input id="macro-sharp-slider" type="range" min="0.2" max="4.0" step="0.1" value="1.2" />
@@ -192,467 +210,683 @@
             <div class="tri-col">
               <div>
                 <div class="control-row">
-                  <label for="macro-fam-twist-slider">Twist</label>
+                  <label for="macro-fam-twist-slider" data-i18n="shape.twist">家族螺旋</label>
                   <span id="macro-fam-twist-value" class="mono">0.00</span>
                 </div>
                 <input id="macro-fam-twist-slider" type="range" min="-1.50" max="1.50" step="0.05" value="0.00" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="macro-base-fade-slider">Base</label>
+                  <label for="macro-base-fade-slider" data-i18n="shape.baseFade">底座漸隱</label>
                   <span id="macro-base-fade-value" class="mono">6mm</span>
                 </div>
                 <input id="macro-base-fade-slider" type="range" min="0" max="30" step="1" value="6" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="macro-rim-fade-slider">Rim</label>
+                  <label for="macro-rim-fade-slider" data-i18n="shape.rimFade">口沿漸隱</label>
                   <span id="macro-rim-fade-value" class="mono">4mm</span>
                 </div>
                 <input id="macro-rim-fade-slider" type="range" min="0" max="30" step="1" value="4" />
               </div>
             </div>
-
-            <div id="macro-overhang-badge" class="safety-badge status-ok hidden">MACRO OVERHANG SAFE: 0.0° ≤ 45°</div>
-            <button id="macro-turbo-btn" class="mini-btn hidden" type="button">一鍵開啟 X2D 強風扇（P1 100%＋P2 90%＋懸垂降速）</button>
-            <button id="macro-reset-btn" class="mini-btn" type="button">重設巨觀形體（回復正圓基準）</button>
+            <button id="macro-reset-btn" class="mini-btn" type="button" data-i18n="shape.resetMacro">重設巨觀形體（回復正圓基準）</button>
           </div>
-        </details>
-      </section>
 
-      <section class="panel-section">
-        <h2>2. TOOLPATH SCULPT (CLAY STUDIO)</h2>
-        <div class="brush-bar">
-          <button class="brush-btn active" data-brush="-1" type="button">Orbit</button>
-          <button class="brush-btn" data-brush="0" type="button">Push</button>
-          <button class="brush-btn" data-brush="1" type="button">Pull</button>
-          <button class="brush-btn" data-brush="2" type="button">Widen</button>
-          <button class="brush-btn" data-brush="3" type="button">Smooth</button>
-        </div>
-        <p id="brush-hint" class="hint">Orbit 模式：左鍵旋轉視角；切換筆刷後自動切入 60fps 黏土實體雕塑</p>
-
-        <div class="control-row">
-          <label for="brush-radius-slider">Brush Radius (mm)</label>
-          <span id="brush-radius-value" class="mono">18</span>
-        </div>
-        <input id="brush-radius-slider" type="range" min="6" max="48" step="1" value="18" />
-
-        <div class="control-row">
-          <label for="brush-strength-slider">Brush Strength (mm)</label>
-          <span id="brush-strength-value" class="mono">1.2</span>
-        </div>
-        <input id="brush-strength-slider" type="range" min="0.2" max="4.0" step="0.1" value="1.2" />
-
-        <div class="action-row">
-          <button id="brush-undo-btn" class="mini-btn" type="button">Undo Stroke</button>
-          <button id="brush-clear-btn" class="mini-btn" type="button">Clear (0)</button>
-        </div>
-
-        <div class="sub-divider">NON-PLANAR Z WAVE</div>
-        <div class="control-row">
-          <label for="np-amp-slider">Z Wave Amp (mm)</label>
-          <span id="np-amp-value" class="mono">0.0</span>
-        </div>
-        <input id="np-amp-slider" type="range" min="0.0" max="6.0" step="0.2" value="0.0" />
-
-        <div class="dual-col">
-          <div>
-            <div class="control-row">
-              <label for="np-freq-slider">Freq</label>
-              <span id="np-freq-value" class="mono">6</span>
+          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="cross section circle superellipse polygon twist squareness sides 截面 正圓 方柱 多邊形 扭轉">
+            <div class="control-card-title">
+              <span data-i18n="shape.crossSection">水平截面調變</span>
             </div>
-            <input id="np-freq-slider" type="range" min="1" max="16" step="1" value="6" />
-          </div>
-          <div>
             <div class="control-row">
-              <label for="np-twist-slider">Twist</label>
-              <span id="np-twist-value" class="mono">0.0</span>
+              <label for="macro-cross-select" data-i18n="shape.crossMode">水平截面</label>
+              <select id="macro-cross-select">
+                <option value="0" selected data-i18n="shape.crossCircle">正圓</option>
+                <option value="1" data-i18n="shape.crossSuper">圓角方柱</option>
+                <option value="2" data-i18n="shape.crossPoly">圓角多邊形</option>
+              </select>
             </div>
-            <input id="np-twist-slider" type="range" min="-4.0" max="4.0" step="0.2" value="0.0" />
+            <div id="macro-square-wrap" class="hidden">
+              <div class="control-row">
+                <label for="macro-squareness-slider" data-i18n="shape.squareness">方形銳度 (n)</label>
+                <span id="macro-squareness-value" class="mono">6.0</span>
+              </div>
+              <input id="macro-squareness-slider" type="range" min="2.0" max="10.0" step="0.2" value="6.0" />
+            </div>
+            <div id="macro-poly-wrap" class="dual-col hidden">
+              <div>
+                <div class="control-row">
+                  <label for="macro-sides-slider" data-i18n="shape.sides">邊數</label>
+                  <span id="macro-sides-value" class="mono">6</span>
+                </div>
+                <input id="macro-sides-slider" type="range" min="3" max="12" step="1" value="6" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="macro-rounding-slider" data-i18n="shape.round">圓角</label>
+                  <span id="macro-rounding-value" class="mono">0.35</span>
+                </div>
+                <input id="macro-rounding-slider" type="range" min="0.05" max="1.00" step="0.05" value="0.35" />
+              </div>
+            </div>
+            <div class="control-row">
+              <label for="macro-global-twist-slider" data-i18n="shape.globalTwist">全域扭轉 (圈)</label>
+              <span id="macro-global-twist-value" class="mono">0.00</span>
+            </div>
+            <input id="macro-global-twist-slider" type="range" min="-1.50" max="1.50" step="0.05" value="0.00" />
           </div>
-        </div>
+        </section>
 
-        <div class="sub-divider">PATTERN SELECTION &amp; BEAD WIDTH</div>
-        <div class="tri-col">
-          <div>
-            <div class="control-row">
-              <label for="pat-n-pts">N Pts</label>
-              <span id="pat-n-pts-val" class="mono">4</span>
-            </div>
-            <input id="pat-n-pts" type="range" min="2" max="12" step="1" value="4" />
+        <!-- ==================== STEP 2: PROFILE & WALL ==================== -->
+        <section class="step-panel hidden" data-step-panel="2">
+          <div id="external-model-notice" class="external-notice hidden" role="status">
+            <strong id="external-model-notice-title">目前為外部匯入模型</strong>
+            <span data-i18n="profile.externalNoticeDesc">2D 輪廓曲線僅套用於參數器皿；您仍可調整壁厚與重採樣，或切回參數器皿重新塑形。</span>
+            <button id="switch-to-vessel-btn" class="mini-btn" type="button" data-i18n="profile.switchToVessel">切回參數器皿</button>
           </div>
-          <div>
-            <div class="control-row">
-              <label for="pat-n-layers">M Lyr</label>
-              <span id="pat-n-layers-val" class="mono">1</span>
-            </div>
-            <input id="pat-n-layers" type="range" min="1" max="8" step="1" value="1" />
-          </div>
-          <div>
-            <div class="control-row">
-              <label for="pat-spiral">Spiral</label>
-              <span id="pat-spiral-val" class="mono">0</span>
-            </div>
-            <input id="pat-spiral" type="range" min="-3" max="3" step="1" value="0" />
-          </div>
-        </div>
 
-        <div class="control-row">
-          <label for="pat-push-slider">Pattern Push / Flute (mm)</label>
-          <span id="pat-push-value" class="mono">0.00</span>
-        </div>
-        <input id="pat-push-slider" type="range" min="-2.50" max="2.50" step="0.10" value="0.00" />
+          <div id="profile-parametric-wrap" class="parametric-stack">
+            <div class="control-card" data-search-group data-search-step="2" data-search-keywords="profile curve preset vessel lantern vase coupon grid snap 輪廓 曲線 器型 校正片 網格 吸附">
+              <div class="control-row">
+                <label for="form-preset-select" data-i18n="profile.preset">器型範本（12 組）</label>
+              </div>
+              <select id="form-preset-select" class="full-select" aria-label="Preset vessel form">
+                <optgroup label="植栽／花器類" data-i18n-label="profile.groupPlanters">
+                  <option value="cylinder" data-i18n="profile.presetCylinder">直柱</option>
+                  <option value="tapered_pot" data-i18n="profile.presetTaperedPot">錐盆</option>
+                  <option value="squat_bowl" data-i18n="profile.presetSquatBowl">矮寬盆</option>
+                  <option value="ribbed_planter" data-i18n="profile.presetRibbedPlanter">束腰盆</option>
+                </optgroup>
+                <optgroup label="燈罩／雕塑類" data-i18n-label="profile.groupLamps">
+                  <option value="lantern" data-i18n="profile.presetLantern">燈籠</option>
+                  <option value="hourglass" data-i18n="profile.presetHourglass">沙漏</option>
+                  <option value="bulb" data-i18n="profile.presetBulb">球瓶</option>
+                  <option value="pagoda" data-i18n="profile.presetPagoda">寶塔</option>
+                  <option value="tulip" data-i18n="profile.presetTulip">鬱金香</option>
+                  <option value="urn" data-i18n="profile.presetUrn">古典甕</option>
+                  <option value="flared_vase" data-i18n="profile.presetFlaredVase">喇叭瓶</option>
+                  <option value="organic_torso" selected data-i18n="profile.presetOrganicTorso">流線扭瓶</option>
+                </optgroup>
+              </select>
 
-        <div class="control-row">
-          <label for="pat-width-slider">Variable Bead Width Boost (mm)</label>
-          <span id="pat-width-value" class="mono">0.00</span>
-        </div>
-        <input id="pat-width-slider" type="range" min="0.00" max="0.80" step="0.04" value="0.00" />
+              <div class="profile-toolbar">
+                <button id="profile-snap-toggle" class="mini-btn" type="button" aria-pressed="false" data-i18n="profile.snapGrid">吸附格線</button>
+                <div id="profile-grid-step" class="grid-step-pills" role="group" aria-label="Grid step size">
+                  <button class="mini-btn" type="button" data-grid-step="1">1mm</button>
+                  <button class="mini-btn active" type="button" data-grid-step="5">5mm</button>
+                  <button class="mini-btn" type="button" data-grid-step="10">10mm</button>
+                </div>
+              </div>
 
-        <div class="sub-divider">DUAL-COLOR WEAVE / KNIT (TOOLPATH IR)</div>
-        <label class="checkbox-label lit-toggle-row">
-          <input id="weave-enable-toggle" type="checkbox" />
-          <span>開啟雙色編織模式（180° 交錯＋膠囊掃掠）</span>
-        </label>
-        <div class="control-row">
-          <label for="weave-pattern-select">Weave Pattern</label>
-          <select id="weave-pattern-select">
-            <option value="0" selected>Sine（圓弧藤編）</option>
-            <option value="1">Rounded Square（方格編織）</option>
-            <option value="2">Basketweave（雙線交錯）</option>
-          </select>
-        </div>
-        <div class="dual-col">
-          <div>
-            <div class="control-row">
-              <label for="weave-freq-slider">Freq (INT)</label>
-              <span id="weave-freq-value" class="mono">16</span>
-            </div>
-            <input id="weave-freq-slider" type="range" min="6" max="48" step="1" value="16" />
-          </div>
-          <div>
-            <div class="control-row">
-              <label for="weave-amp-slider">Amp (mm)</label>
-              <span id="weave-amp-value" class="mono">1.6</span>
-            </div>
-            <input id="weave-amp-slider" type="range" min="0.0" max="5.0" step="0.1" value="1.6" />
-          </div>
-        </div>
-        <div class="dual-col">
-          <div>
-            <div class="control-row">
-              <label for="weave-crest-flow">Crest Flow</label>
-              <span id="weave-crest-flow-val" class="mono">1.50</span>
-            </div>
-            <input id="weave-crest-flow" type="range" min="1.00" max="2.00" step="0.05" value="1.50" />
-          </div>
-          <div>
-            <div class="control-row">
-              <label for="weave-valley-flow">Valley Flow</label>
-              <span id="weave-valley-flow-val" class="mono">0.90</span>
-            </div>
-            <input id="weave-valley-flow" type="range" min="0.80" max="1.10" step="0.05" value="0.90" />
-          </div>
-        </div>
-        <div class="control-row">
-          <label for="weave-z-amp-slider">Weave Z-Amp (mm, X2D ≤ 1.5)</label>
-          <span id="weave-z-amp-value" class="mono">0.40</span>
-        </div>
-        <input id="weave-z-amp-slider" type="range" min="0.00" max="1.50" step="0.05" value="0.40" />
-        <div id="weave-z-badge" class="safety-badge status-ok hidden">X2D CLEARANCE OK ≤ 1.00 mm</div>
-        <div class="dual-col">
-          <label class="checkbox-label">
-            <input id="weave-droop-toggle" type="checkbox" checked />
-            <span>Gravity Droop</span>
-          </label>
-          <div>
-            <div class="control-row">
-              <label for="weave-droop-slider">Droop</label>
-              <span id="weave-droop-value" class="mono">0.70</span>
-            </div>
-            <input id="weave-droop-slider" type="range" min="0.00" max="1.50" step="0.05" value="0.70" />
-          </div>
-        </div>
-      </section>
+              <canvas id="profile-canvas" tabindex="0" width="268" height="332" role="img" aria-label="2D vessel profile curve editor"></canvas>
 
-      <!-- [UI-HIERARCHY: L1=Surface/Texture | L2=Procedural Library (Basic / Organic Noise / Kumiko) + Image Upload + Perforations + Mural Displacement] -->
-      <section class="panel-section" data-ui-section="surface-texture">
-        <h2>3. HALFTONE TEXTURE (MURAL)</h2>
-        <div class="texture-row">
-          <canvas id="texture-preview" width="64" height="64" role="img" aria-label="Halftone grayscale texture preview"></canvas>
-          <div class="texture-controls">
-            <label id="image-upload-label" class="upload-btn" for="image-file-input" role="button" tabindex="0">上傳圖片 (PNG / JPG)</label>
-            <input id="image-file-input" type="file" accept="image/*" hidden />
-            <!-- [UI-GROUP: basic (0..2) + kumiko (5..7)] -->
-            <div class="tex-group-label">BASIC &amp; KUMIKO</div>
+              <div class="overhang-legend" aria-hidden="true">
+                <span class="ov-key"><i class="ov-dot ov-ok"></i>≤45°</span>
+                <span class="ov-key"><i class="ov-dot ov-warn"></i>45–58°</span>
+                <span class="ov-key"><i class="ov-dot ov-err"></i>&gt;58°</span>
+              </div>
+              <p class="hint" data-i18n="profile.curveHint">拖曳塑形・雙擊新增・右鍵/Del 刪除・方向鍵微調</p>
+              <button id="coupon-btn" class="mini-btn" type="button" data-i18n="profile.couponBtn">生成階梯深度校正片 (Coupon)</button>
+            </div>
+
+            <div class="control-card" data-search-group data-search-step="2" data-search-keywords="height diameter scale top base width 總高度 最大直徑 頂部 底部 比例 尺寸">
+              <div class="control-card-title">
+                <span data-i18n="profile.globalScaleTitle">整體尺寸與比例</span>
+              </div>
+              <div class="control-row">
+                <label for="profile-height-slider" data-i18n="profile.totalHeight">總高度 (mm)</label>
+                <span id="profile-height-value" class="mono">168</span>
+              </div>
+              <input id="profile-height-slider" type="range" min="40" max="255" step="1" value="168" />
+
+              <div class="control-row">
+                <label for="profile-max-diam-slider" data-i18n="profile.maxDiam">最大直徑 Ø (mm)</label>
+                <span id="profile-max-diam-value" class="mono">108</span>
+              </div>
+              <input id="profile-max-diam-slider" type="range" min="24" max="250" step="1" value="108" />
+
+              <div class="dual-col">
+                <div>
+                  <div class="control-row">
+                    <label for="profile-top-diam-slider" data-i18n="profile.topDiam">口沿 Ø</label>
+                    <span id="profile-top-diam-value" class="mono">76</span>
+                  </div>
+                  <input id="profile-top-diam-slider" type="range" min="16" max="250" step="1" value="76" />
+                </div>
+                <div>
+                  <div class="control-row">
+                    <label for="profile-base-diam-slider" data-i18n="profile.baseDiam">底座 Ø</label>
+                    <span id="profile-base-diam-value" class="mono">68</span>
+                  </div>
+                  <input id="profile-base-diam-slider" type="range" min="16" max="250" step="1" value="68" />
+                </div>
+              </div>
+            </div>
+
+            <div class="control-card" data-search-group data-search-step="2" data-search-keywords="node coordinate smooth even flip 選中節點 座標 平滑 均分 翻轉">
+              <div class="control-card-title">
+                <span data-i18n="profile.nodeToolsTitle">選中節點與曲線工具</span>
+                <span id="profile-node-badge" class="search-step-tag hidden">Pt #1</span>
+              </div>
+              <p id="profile-node-empty" class="hint" data-i18n="profile.nodeEmpty">點選控制點以輸入精準座標（方向鍵 ±1mm，Shift ±0.2mm）</p>
+              <div id="profile-node-inputs" class="dual-col hidden">
+                <label class="node-input-box">
+                  <span class="node-input-label">R (mm)</span>
+                  <input id="profile-node-r-input" class="node-num-input mono" type="number" min="8" max="125" step="0.5" value="34.0" />
+                </label>
+                <label class="node-input-box">
+                  <span class="node-input-label">Z (mm)</span>
+                  <input id="profile-node-z-input" class="node-num-input mono" type="number" min="0" max="255" step="0.5" value="0.0" />
+                </label>
+              </div>
+              <div class="tri-btn-row">
+                <button id="profile-smooth-btn" class="mini-btn" type="button" data-i18n="profile.smoothBtn">平滑曲線</button>
+                <button id="profile-even-z-btn" class="mini-btn" type="button" data-i18n="profile.evenZBtn">均分高度</button>
+                <button id="profile-flip-z-btn" class="mini-btn" type="button" data-i18n="profile.flipZBtn">上下翻轉</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="2" data-search-keywords="wall thickness resample spacing 壁厚 重採樣">
+            <div class="control-row">
+              <label for="wall-thickness-slider" data-i18n="profile.wallThickness">壁厚 (mm)</label>
+              <span id="wall-thickness-value" class="mono">1.20</span>
+            </div>
+            <input id="wall-thickness-slider" type="range" min="0.80" max="3.00" step="0.10" value="1.20" />
+
+            <div class="control-row">
+              <label for="resample-slider" data-i18n="profile.resample">重採樣間距 (mm)</label>
+              <span id="resample-value" class="mono">1.8</span>
+            </div>
+            <input id="resample-slider" type="range" min="0.8" max="4.0" step="0.2" value="1.8" />
+          </div>
+
+          <div id="bottom-config-card" class="control-card" data-search-group data-search-step="2" data-search-keywords="bottom base floor solid lamp e27 e14 cord hole 底部 底盤 實心 花瓶底 燈座 開孔">
+            <div class="control-card-title">
+              <span data-i18n="bottom.title">底部結構 (Bottom / Base)</span>
+            </div>
+            <div id="bottom-mode-bar" class="tri-btn-row" role="radiogroup" aria-label="Bottom structure mode">
+              <button class="mini-btn active" type="button" data-bottom-mode="0" aria-pressed="true" data-i18n="bottom.open">無底</button>
+              <button class="mini-btn" type="button" data-bottom-mode="1" aria-pressed="false" data-i18n="bottom.solid">實心花瓶底</button>
+              <button class="mini-btn" type="button" data-bottom-mode="2" aria-pressed="false" data-i18n="bottom.lampBase">燈座底盤</button>
+            </div>
+
+            <div id="bottom-thickness-wrap" class="bottom-sub-wrap hidden">
+              <div class="control-row">
+                <label for="bottom-thickness-slider" data-i18n="bottom.thickness">底部厚度 (mm)</label>
+                <span id="bottom-thickness-value" class="mono">1.6mm</span>
+              </div>
+              <input id="bottom-thickness-slider" type="range" min="0.6" max="4.0" step="0.2" value="1.6" />
+            </div>
+
+            <div id="bottom-hole-wrap" class="bottom-sub-wrap hidden">
+              <div class="control-row">
+                <label for="bottom-hole-slider" data-i18n="bottom.holeDiam">中心開孔直徑 Ø (mm)</label>
+                <span id="bottom-hole-value" class="mono">40mm</span>
+              </div>
+              <input id="bottom-hole-slider" type="range" min="8" max="120" step="1" value="40" />
+              <div class="tri-btn-row">
+                <button class="mini-btn" type="button" data-bottom-hole="28">E14 (28mm)</button>
+                <button class="mini-btn active" type="button" data-bottom-hole="40">E27 (40mm)</button>
+                <button class="mini-btn" type="button" data-bottom-hole="12" data-i18n="bottom.cordPreset">穿線 (12mm)</button>
+              </div>
+            </div>
+
+            <div id="bottom-clamp-warning" class="safety-badge status-warn hidden" role="status"></div>
+          </div>
+        </section>
+
+        <!-- ==================== STEP 3: SURFACE & MATERIALS ==================== -->
+        <section class="step-panel hidden" data-step-panel="3">
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="color filament material finish pla silk cf wood petg pa6 顏色 耗材 材質">
+            <div class="control-card-title">
+              <span data-i18n="surface.colorsTitle">雙色耗材與質感</span>
+            </div>
+            <div class="color-row">
+              <label class="color-pick">
+                <input id="color-a-picker" type="color" value="#f0e4d0" />
+                <span data-i18n="surface.colorAShort">耗材 A (T0)</span>
+              </label>
+              <label class="color-pick">
+                <input id="color-b-picker" type="color" value="#243447" />
+                <span data-i18n="surface.colorBShort">耗材 B (T1)</span>
+              </label>
+            </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row"><label for="finish-a-select" data-i18n="surface.finishA">材質 A (T0)</label></div>
+                <select id="finish-a-select" class="full-select">
+                  <option value="matte_pla" selected data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
+                  <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
+                  <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
+                  <option value="translucent_petg" data-i18n="surface.finishPetg">半透明 PETG</option>
+                  <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                </select>
+              </div>
+              <div>
+                <div class="control-row"><label for="finish-b-select" data-i18n="surface.finishB">材質 B (T1)</label></div>
+                <select id="finish-b-select" class="full-select">
+                  <option value="matte_pla" selected data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
+                  <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
+                  <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
+                  <option value="translucent_petg" data-i18n="surface.finishPetg">半透明 PETG</option>
+                  <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="halftone texture image upload procedural kumiko noise voronoi warp ridged billow topo pores turing stipple crackle step depth contrast repeat micro invert 紋理 圖片 組子 噪點 偏移深度 對比">
+            <div class="control-card-title">
+              <span data-i18n="surface.textureTitle">半色調圖片與程序紋理</span>
+            </div>
+            <div class="texture-row">
+              <canvas id="texture-preview" width="64" height="64" role="img" aria-label="Halftone grayscale texture preview"></canvas>
+              <div class="texture-controls">
+                <label id="image-upload-label" class="upload-btn" for="image-file-input" role="button" tabindex="0" data-i18n="surface.uploadImage">上傳圖片 (PNG / JPG)</label>
+                <input id="image-file-input" type="file" accept="image/*" hidden />
+              </div>
+            </div>
+
+            <div class="tex-group-label" data-i18n="surface.basicKumiko">基礎與組子紋理</div>
             <div class="preset-row-4" data-ui-group="basic-kumiko">
-              <button class="mini-btn active-pattern" data-pattern="0" data-group="basic" type="button">Wave</button>
-              <button class="mini-btn" data-pattern="1" data-group="basic" type="button">Grad</button>
-              <button class="mini-btn" data-pattern="2" data-group="basic" type="button">Check</button>
-              <button class="mini-btn kumiko-btn" data-pattern="5" data-group="kumiko" type="button" title="組子麻葉紋">Asanoha</button>
-              <button class="mini-btn kumiko-btn" data-pattern="6" data-group="kumiko" type="button" title="組子龜甲六角格">Kikko</button>
-              <button class="mini-btn kumiko-btn" data-pattern="7" data-group="kumiko" type="button" title="組子菱格窗花">Diamond</button>
+              <button class="mini-btn active-pattern" data-pattern="0" data-group="basic" type="button"><span class="tex-code">#00</span>Wave</button>
+              <button class="mini-btn" data-pattern="1" data-group="basic" type="button"><span class="tex-code">#01</span>Grad</button>
+              <button class="mini-btn" data-pattern="2" data-group="basic" type="button"><span class="tex-code">#02</span>Check</button>
+              <button class="mini-btn kumiko-btn" data-pattern="5" data-group="kumiko" type="button" title="組子麻葉紋"><span class="tex-code">#05</span>Asanoha</button>
+              <button class="mini-btn kumiko-btn" data-pattern="6" data-group="kumiko" type="button" title="組子龜甲六角格"><span class="tex-code">#06</span>Kikko</button>
+              <button class="mini-btn kumiko-btn" data-pattern="7" data-group="kumiko" type="button" title="組子菱格窗花"><span class="tex-code">#07</span>Diamond</button>
+            </div>
+
+            <div class="tex-group-label" data-i18n="surface.organicNoise">有機與隨機噪點（360° 無縫）</div>
+            <div class="preset-row-4" data-ui-group="organic">
+              <button class="mini-btn organic-btn" data-pattern="3" data-group="organic" type="button"><span class="tex-code">#03</span>Noise</button>
+              <button class="mini-btn organic-btn" data-pattern="4" data-group="organic" type="button"><span class="tex-code">#04</span>Voro</button>
+              <button class="mini-btn organic-btn" data-pattern="8" data-group="organic" type="button"><span class="tex-code">#08</span>Warp</button>
+              <button class="mini-btn organic-btn" data-pattern="9" data-group="organic" type="button"><span class="tex-code">#09</span>Ridged</button>
+              <button class="mini-btn organic-btn" data-pattern="10" data-group="organic" type="button"><span class="tex-code">#10</span>Billow</button>
+              <button class="mini-btn organic-btn" data-pattern="11" data-group="organic" type="button"><span class="tex-code">#11</span>Topo</button>
+              <button class="mini-btn organic-btn" data-pattern="12" data-group="organic" type="button"><span class="tex-code">#12</span>Pores</button>
+              <button class="mini-btn organic-btn" data-pattern="13" data-group="organic" type="button"><span class="tex-code">#13</span>Turing</button>
+              <button class="mini-btn organic-btn" data-pattern="14" data-group="organic" type="button"><span class="tex-code">#14</span>Stipple</button>
+              <button class="mini-btn organic-btn" data-pattern="15" data-group="organic" type="button"><span class="tex-code">#15</span>Crackle</button>
+            </div>
+
+            <div class="tri-col">
+              <div>
+                <div class="control-row">
+                  <label for="tex-scale-slider" data-i18n="surface.scale">縮放</label>
+                  <span id="tex-scale-value" class="mono">4</span>
+                </div>
+                <input id="tex-scale-slider" type="range" min="2" max="16" step="1" value="4" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="tex-seed-slider" data-i18n="surface.seed">種子</label>
+                  <span id="tex-seed-value" class="mono">42</span>
+                </div>
+                <input id="tex-seed-slider" type="range" min="1" max="99" step="1" value="42" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label id="tex-rib-label" for="tex-rib-slider">Rib</label>
+                  <span id="tex-rib-value" class="mono">0.16</span>
+                </div>
+                <input id="tex-rib-slider" type="range" min="0.06" max="0.38" step="0.02" value="0.16" />
+              </div>
+            </div>
+
+            <div class="control-row">
+              <label for="projection-select" data-i18n="surface.projection">投影方式</label>
+              <select id="projection-select">
+                <option value="0" selected data-i18n="surface.projCyl">柱面投影 (360°)</option>
+                <option value="1" data-i18n="surface.projPlanar">平面投影 (正面 X-Z)</option>
+              </select>
+            </div>
+
+            <div class="control-row">
+              <label for="step-depth-slider" data-i18n="surface.stepDepth">偏移深度 (mm)</label>
+              <span id="step-depth-value" class="mono">0.24</span>
+            </div>
+            <input id="step-depth-slider" type="range" min="0.00" max="0.80" step="0.02" value="0.24" />
+
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="contrast-slider" data-i18n="surface.contrast">對比度</label>
+                  <span id="contrast-value" class="mono">1.30</span>
+                </div>
+                <input id="contrast-slider" type="range" min="0.50" max="2.50" step="0.05" value="1.30" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="repeat-x-slider"><span data-i18n="surface.repeatX">水平重複</span> <span id="repeat-lock-hint" class="muted-tag">（整數鎖定）</span></label>
+                  <span id="repeat-x-value" class="mono">1</span>
+                </div>
+                <input id="repeat-x-slider" type="range" min="1" max="6" step="1" value="1" />
+              </div>
+            </div>
+
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="micro-select" data-i18n="surface.microTex">微紋理</label>
+                </div>
+                <select id="micro-select" class="full-select">
+                  <option value="0" selected data-i18n="surface.microNone">無</option>
+                  <option value="1" data-i18n="surface.microWave">波紋</option>
+                  <option value="2" data-i18n="surface.microWiggle">抖動</option>
+                </select>
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="micro-amp-slider" data-i18n="surface.microAmp">微紋理振幅 (mm)</label>
+                  <span id="micro-amp-value" class="mono">0.08</span>
+                </div>
+                <input id="micro-amp-slider" type="range" min="0.00" max="0.30" step="0.01" value="0.08" />
+              </div>
+            </div>
+
+            <label class="checkbox-label">
+              <input id="invert-toggle" type="checkbox" />
+              <span data-i18n="surface.invert">反轉明暗（交換 A/B 推出方向）</span>
+            </label>
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="perforation cutout kumiko holes bridge 鏤空 開孔">
+            <div class="control-card-title">
+              <span data-i18n="surface.perfTitle">組子鏤空開孔（流形封口）</span>
+            </div>
+            <label class="checkbox-label">
+              <input id="perf-enable-toggle" type="checkbox" />
+              <span data-i18n="surface.perfEnable">開啟實體鏤空開孔</span>
+            </label>
+            <div class="tri-col">
+              <div>
+                <div class="control-row">
+                  <label for="perf-thresh-slider" data-i18n="surface.perfCutout">開孔門檻</label>
+                  <span id="perf-thresh-value" class="mono">0.31</span>
+                </div>
+                <input id="perf-thresh-slider" type="range" min="0.05" max="0.60" step="0.02" value="0.31" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="perf-base-slider" data-i18n="surface.perfBase">實心底座</label>
+                  <span id="perf-base-value" class="mono">8mm</span>
+                </div>
+                <input id="perf-base-slider" type="range" min="0" max="30" step="1" value="8" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="perf-rim-slider" data-i18n="surface.perfRim">實心口沿</label>
+                  <span id="perf-rim-value" class="mono">4mm</span>
+                </div>
+                <input id="perf-rim-slider" type="range" min="0" max="20" step="1" value="4" />
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- [UI-GROUP: organic-stochastic (3,4,8..15) — future UI can render as visual swatch cards or segmented tab] -->
-        <div class="tex-group-label">ORGANIC &amp; STOCHASTIC NOISE (360° SEAMLESS)</div>
-        <div class="preset-row-4" data-ui-group="organic">
-          <button class="mini-btn organic-btn" data-pattern="3" data-group="organic" type="button" title="FBM 平滑雲霧噪點">Noise</button>
-          <button class="mini-btn organic-btn" data-pattern="4" data-group="organic" type="button" title="Voronoi F2-F1 細胞網格">Voro</button>
-          <button class="mini-btn organic-btn" data-pattern="8" data-group="organic" type="button" title="Domain Warp 流體絞胎／大理石渦流">Warp</button>
-          <button class="mini-btn organic-btn" data-pattern="9" data-group="organic" type="button" title="Ridged 礦脈山脊／閃電脈絡">Ridged</button>
-          <button class="mini-btn organic-btn" data-pattern="10" data-group="organic" type="button" title="Billow 雲團／鵝卵石">Billow</button>
-          <button class="mini-btn organic-btn" data-pattern="11" data-group="organic" type="button" title="Topo 等高線／木頭年輪">Topo</button>
-          <button class="mini-btn organic-btn" data-pattern="12" data-group="organic" type="button" title="Worley F1 有機氣孔／海綿（極適合鏤空）">Pores</button>
-          <button class="mini-btn organic-btn" data-pattern="13" data-group="organic" type="button" title="Turing 反應擴散圖靈迷宮／珊瑚斑紋">Turing</button>
-          <button class="mini-btn organic-btn" data-pattern="14" data-group="organic" type="button" title="Stipple 藍噪點水磨石隨機圓盤">Stipple</button>
-          <button class="mini-btn organic-btn" data-pattern="15" data-group="organic" type="button" title="Crackle 汝窯冰裂紋／陶瓷開片">Crackle</button>
-        </div>
-
-        <!-- [UI-CONTROLS: Shared Procedural Params — Scale / Seed / Context-Aware 3rd Param (Rib/Warp/Sharp/Pore/Dot/Crack)] -->
-        <div class="tri-col" data-ui-group="procedural-params">
-          <div>
-            <div class="control-row">
-              <label for="tex-scale-slider">Scale</label>
-              <span id="tex-scale-value" class="mono">4</span>
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="weave knit toolpath ir droop crest valley 雙色編織 編織 垂墜">
+            <div class="control-card-title">
+              <span data-i18n="surface.weaveTitle">雙色編織模式 (ToolpathIR)</span>
             </div>
-            <input id="tex-scale-slider" type="range" min="2" max="16" step="1" value="4" />
-          </div>
-          <div>
+            <label class="checkbox-label">
+              <input id="weave-enable-toggle" type="checkbox" />
+              <span data-i18n="surface.weaveEnable">開啟雙色編織（180° 交錯＋膠囊掃掠）</span>
+            </label>
             <div class="control-row">
-              <label for="tex-seed-slider">Seed</label>
-              <span id="tex-seed-value" class="mono">42</span>
-            </div>
-            <input id="tex-seed-slider" type="range" min="1" max="99" step="1" value="42" />
-          </div>
-          <div>
-            <div class="control-row">
-              <label id="tex-rib-label" for="tex-rib-slider">Rib</label>
-              <span id="tex-rib-value" class="mono">0.16</span>
-            </div>
-            <input id="tex-rib-slider" type="range" min="0.06" max="0.38" step="0.02" value="0.16" />
-          </div>
-        </div>
-
-        <div class="sub-divider">KUMIKO PERFORATION (OPEN-PORE MANIFOLD)</div>
-        <label class="checkbox-label">
-          <input id="perf-enable-toggle" type="checkbox" />
-          <span>Enable Perforations（實體鏤空開孔＋端面封口）</span>
-        </label>
-        <div class="tri-col">
-          <div>
-            <div class="control-row">
-              <label for="perf-thresh-slider">Cutout</label>
-              <span id="perf-thresh-value" class="mono">0.31</span>
-            </div>
-            <input id="perf-thresh-slider" type="range" min="0.05" max="0.60" step="0.02" value="0.31" />
-          </div>
-          <div>
-            <div class="control-row">
-              <label for="perf-base-slider">Base</label>
-              <span id="perf-base-value" class="mono">8mm</span>
-            </div>
-            <input id="perf-base-slider" type="range" min="0" max="30" step="1" value="8" />
-          </div>
-          <div>
-            <div class="control-row">
-              <label for="perf-rim-slider">Rim</label>
-              <span id="perf-rim-value" class="mono">4mm</span>
-            </div>
-            <input id="perf-rim-slider" type="range" min="0" max="20" step="1" value="4" />
-          </div>
-        </div>
-        <div id="bridge-badge" class="safety-badge status-ok hidden">BRIDGE OK ≤ 12.0 mm</div>
-
-        <div class="control-row">
-          <label for="projection-select">Projection</label>
-          <select id="projection-select">
-            <option value="0" selected>Cylindrical (360°)</option>
-            <option value="1">Planar (Front X-Z)</option>
-          </select>
-        </div>
-
-        <div class="control-row">
-          <label for="step-depth-slider">Step Depth (mm)</label>
-          <span id="step-depth-value" class="mono">0.24</span>
-        </div>
-        <input id="step-depth-slider" type="range" min="0.00" max="0.80" step="0.02" value="0.24" />
-        <div id="overhang-badge" class="safety-badge status-ok">SAFE ≤ 0.24 mm (60% of 0.4mm nozzle)</div>
-
-        <div class="control-row">
-          <label for="contrast-slider">Contrast</label>
-          <span id="contrast-value" class="mono">1.30</span>
-        </div>
-        <input id="contrast-slider" type="range" min="0.50" max="2.50" step="0.05" value="1.30" />
-
-        <div class="control-row">
-          <label for="repeat-x-slider">Repeat X <span id="repeat-lock-hint" class="muted-tag">(INT)</span></label>
-          <span id="repeat-x-value" class="mono">1</span>
-        </div>
-        <input id="repeat-x-slider" type="range" min="1" max="6" step="1" value="1" />
-
-        <div class="control-row">
-          <label for="micro-select">Micro Texture</label>
-          <select id="micro-select">
-            <option value="0" selected>None</option>
-            <option value="1">Wave</option>
-            <option value="2">Wiggle</option>
-          </select>
-        </div>
-
-        <div class="control-row">
-          <label for="micro-amp-slider">Micro Amp (mm)</label>
-          <span id="micro-amp-value" class="mono">0.08</span>
-        </div>
-        <input id="micro-amp-slider" type="range" min="0.00" max="0.30" step="0.01" value="0.08" />
-
-        <label class="checkbox-label">
-          <input id="invert-toggle" type="checkbox" />
-          <span>Invert Brightness (Swap A/B Push)</span>
-        </label>
-      </section>
-
-      <section class="panel-section">
-        <h2>4. SLICING, SEAM &amp; EXPORT</h2>
-        <div class="control-row">
-          <label for="nozzle-select">Nozzle / Bead Width</label>
-          <select id="nozzle-select">
-            <option value="0.4" selected>0.4 mm</option>
-            <option value="0.8">0.8 mm</option>
-          </select>
-        </div>
-
-        <div class="control-row">
-          <label for="layer-height-slider">Layer Height (mm)</label>
-          <span id="layer-height-value" class="mono">0.20</span>
-        </div>
-        <input id="layer-height-slider" type="range" min="0.12" max="1.00" step="0.04" value="0.20" />
-        <div id="layer-height-badge" class="safety-badge status-ok">SAFE ≤ 0.32 mm (80% of 0.4mm nozzle)</div>
-
-        <div class="control-row">
-          <label for="wall-thickness-slider">Wall Thickness (mm)</label>
-          <span id="wall-thickness-value" class="mono">1.20</span>
-        </div>
-        <input id="wall-thickness-slider" type="range" min="0.80" max="3.00" step="0.10" value="1.20" />
-
-        <div class="control-row">
-          <label for="resample-slider">Resample Spacing (mm)</label>
-          <span id="resample-value" class="mono">1.8</span>
-        </div>
-        <input id="resample-slider" type="range" min="0.8" max="4.0" step="0.2" value="1.8" />
-
-        <div class="control-row">
-          <label for="seam-tuck-slider">Hidden Seam Tuck (mm)</label>
-          <span id="seam-tuck-value" class="mono">0.20</span>
-        </div>
-        <input id="seam-tuck-slider" type="range" min="0.00" max="0.40" step="0.02" value="0.20" />
-
-        <div class="color-row">
-          <label class="color-pick">
-            <input id="color-a-picker" type="color" value="#f0e4d0" />
-            <span>Color A (Odd)</span>
-          </label>
-          <label class="color-pick">
-            <input id="color-b-picker" type="color" value="#243447" />
-            <span>Color B (Even)</span>
-          </label>
-        </div>
-
-        <div class="toggle-row">
-          <label class="checkbox-label">
-            <input id="toggle-clay" type="checkbox" />
-            <span>Clay Sculpt View</span>
-          </label>
-          <label class="checkbox-label">
-            <input id="toggle-beads" type="checkbox" checked />
-            <span>Deposited Beads</span>
-          </label>
-          <label class="checkbox-label">
-            <input id="toggle-slices" type="checkbox" />
-            <span>Centerlines</span>
-          </label>
-          <label class="checkbox-label">
-            <input id="toggle-mesh" type="checkbox" />
-            <span>Base Mesh</span>
-          </label>
-        </div>
-
-        <button id="export-3mf-btn" class="export-btn" type="button">
-          匯出雙色 .3MF（Bambu Studio）
-        </button>
-        <button id="export-gcode-btn" class="export-btn secondary-export" type="button">
-          匯出 X2D .GCODE（ToolpathIR / 雙色編織）
-        </button>
-
-        <!-- [UI-HIERARCHY: L1=Print/Export | L2=Print Quality Preset & Prime-Tower-Free Swap Stabilization] -->
-        <details class="tpl-details" data-ui-section="print-quality" open>
-          <summary>PRINT QUALITY &amp; SWAP STABILIZE（燈罩精細／免擦料塔）</summary>
-          <div class="tpl-body">
-            <div class="control-row">
-              <label for="quality-preset-select">Speed Preset</label>
-              <select id="quality-preset-select">
-                <option value="0" selected>Standard（標準 80mm/s）</option>
-                <option value="1">Lampshade Fine（燈罩精細 35mm/s）</option>
+              <label for="weave-pattern-select" data-i18n="surface.weavePattern">編織紋樣</label>
+              <select id="weave-pattern-select">
+                <option value="0" selected data-i18n="surface.weaveSine">圓弧藤編</option>
+                <option value="1" data-i18n="surface.weaveSquare">方格編織</option>
+                <option value="2" data-i18n="surface.weaveBasket">雙線交錯</option>
               </select>
             </div>
             <div class="dual-col">
               <div>
                 <div class="control-row">
-                  <label for="quality-speed-slider">Print Speed</label>
+                  <label for="weave-freq-slider" data-i18n="surface.weaveFreq">編織頻率 (整數)</label>
+                  <span id="weave-freq-value" class="mono">16</span>
+                </div>
+                <input id="weave-freq-slider" type="range" min="6" max="48" step="1" value="16" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="weave-amp-slider" data-i18n="surface.weaveAmp">編織振幅 (mm)</label>
+                  <span id="weave-amp-value" class="mono">1.6</span>
+                </div>
+                <input id="weave-amp-slider" type="range" min="0.0" max="5.0" step="0.1" value="1.6" />
+              </div>
+            </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="weave-crest-flow" data-i18n="surface.crestFlow">波峰流量</label>
+                  <span id="weave-crest-flow-val" class="mono">1.50</span>
+                </div>
+                <input id="weave-crest-flow" type="range" min="1.00" max="2.00" step="0.05" value="1.50" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="weave-valley-flow" data-i18n="surface.valleyFlow">波谷流量</label>
+                  <span id="weave-valley-flow-val" class="mono">0.90</span>
+                </div>
+                <input id="weave-valley-flow" type="range" min="0.80" max="1.10" step="0.05" value="0.90" />
+              </div>
+            </div>
+            <div class="control-row">
+              <label for="weave-z-amp-slider" data-i18n="surface.weaveZAmp">編織 Z 振幅 (X2D ≤ 1.5mm)</label>
+              <span id="weave-z-amp-value" class="mono">0.40</span>
+            </div>
+            <input id="weave-z-amp-slider" type="range" min="0.00" max="1.50" step="0.05" value="0.40" />
+            <div class="dual-col">
+              <label class="checkbox-label">
+                <input id="weave-droop-toggle" type="checkbox" checked />
+                <span data-i18n="surface.droopEnable">重力垂墜模擬</span>
+              </label>
+              <div>
+                <div class="control-row">
+                  <label for="weave-droop-slider" data-i18n="surface.droopStrength">垂墜強度</label>
+                  <span id="weave-droop-value" class="mono">0.70</span>
+                </div>
+                <input id="weave-droop-slider" type="range" min="0.00" max="1.50" step="0.05" value="0.70" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== STEP 4: SCULPT & NON-PLANAR ==================== -->
+        <section class="step-panel hidden" data-step-panel="4">
+          <div class="control-card" data-search-group data-search-step="4" data-search-keywords="clay sculpt brush push pull widen smooth undo clear 黏土 筆刷 雕塑">
+            <div class="control-card-title">
+              <span data-i18n="sculpt.brushTitle">黏土筆刷（60fps）</span>
+            </div>
+            <div class="brush-bar">
+              <button class="brush-btn active" data-brush="-1" type="button" data-i18n="sculpt.brushOrbit">旋轉</button>
+              <button class="brush-btn" data-brush="0" type="button" data-i18n="sculpt.brushPush">外推</button>
+              <button class="brush-btn" data-brush="1" type="button" data-i18n="sculpt.brushPull">內凹</button>
+              <button class="brush-btn" data-brush="2" type="button" data-i18n="sculpt.brushWiden">加寬</button>
+              <button class="brush-btn" data-brush="3" type="button" data-i18n="sculpt.brushSmooth">平滑</button>
+            </div>
+            <p id="brush-hint" class="hint" data-i18n="sculpt.hintOrbit">旋轉模式：已還原雙色半色調成品預覽（左鍵旋轉視角；切換筆刷即切入 60fps 黏土雕塑）</p>
+
+            <div class="control-row">
+              <label for="brush-radius-slider" data-i18n="sculpt.radius">筆刷半徑 (mm)</label>
+              <span id="brush-radius-value" class="mono">18</span>
+            </div>
+            <input id="brush-radius-slider" type="range" min="6" max="48" step="1" value="18" />
+
+            <div class="control-row">
+              <label for="brush-strength-slider" data-i18n="sculpt.strength">筆刷強度 (mm)</label>
+              <span id="brush-strength-value" class="mono">1.2</span>
+            </div>
+            <input id="brush-strength-slider" type="range" min="0.2" max="4.0" step="0.1" value="1.2" />
+
+            <div class="action-row">
+              <button id="brush-undo-btn" class="mini-btn" type="button" data-i18n="sculpt.undo">復原筆觸</button>
+              <button id="brush-clear-btn" class="mini-btn" type="button">Clear (0)</button>
+            </div>
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="4" data-search-keywords="non planar z wave freq twist 非平面 波浪">
+            <div class="control-card-title">
+              <span data-i18n="sculpt.npTitle">非平面 Z 波浪</span>
+            </div>
+            <div class="control-row">
+              <label for="np-amp-slider" data-i18n="sculpt.npAmp">Z 波浪振幅 (mm)</label>
+              <span id="np-amp-value" class="mono">0.0</span>
+            </div>
+            <input id="np-amp-slider" type="range" min="0.0" max="6.0" step="0.2" value="0.0" />
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="np-freq-slider" data-i18n="sculpt.npFreq">波浪頻率</label>
+                  <span id="np-freq-value" class="mono">6</span>
+                </div>
+                <input id="np-freq-slider" type="range" min="1" max="16" step="1" value="6" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="np-twist-slider" data-i18n="sculpt.npTwist">波浪扭轉</label>
+                  <span id="np-twist-value" class="mono">0.0</span>
+                </div>
+                <input id="np-twist-slider" type="range" min="-4.0" max="4.0" step="0.2" value="0.0" />
+              </div>
+            </div>
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="4" data-search-keywords="pattern selection bead width spiral flute 規律 選取 變寬">
+            <div class="control-card-title">
+              <span data-i18n="sculpt.patTitle">規律選取與變寬擠出</span>
+            </div>
+            <div class="tri-col">
+              <div>
+                <div class="control-row">
+                  <label for="pat-n-pts" data-i18n="sculpt.nPts">每 N 點</label>
+                  <span id="pat-n-pts-val" class="mono">4</span>
+                </div>
+                <input id="pat-n-pts" type="range" min="2" max="12" step="1" value="4" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="pat-n-layers" data-i18n="sculpt.nLayers">每 M 層</label>
+                  <span id="pat-n-layers-val" class="mono">1</span>
+                </div>
+                <input id="pat-n-layers" type="range" min="1" max="8" step="1" value="1" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="pat-spiral" data-i18n="sculpt.spiral">螺旋位移</label>
+                  <span id="pat-spiral-val" class="mono">0</span>
+                </div>
+                <input id="pat-spiral" type="range" min="-3" max="3" step="1" value="0" />
+              </div>
+            </div>
+            <div class="control-row">
+              <label for="pat-push-slider" data-i18n="sculpt.patPush">規律推出 / 溝槽 (mm)</label>
+              <span id="pat-push-value" class="mono">0.00</span>
+            </div>
+            <input id="pat-push-slider" type="range" min="-2.50" max="2.50" step="0.10" value="0.00" />
+            <div class="control-row">
+              <label for="pat-width-slider" data-i18n="sculpt.patWidth">變寬線寬增量 (mm)</label>
+              <span id="pat-width-value" class="mono">0.00</span>
+            </div>
+            <input id="pat-width-slider" type="range" min="0.00" max="0.80" step="0.04" value="0.00" />
+          </div>
+        </section>
+
+        <!-- ==================== STEP 5: PRINT, SPEED & COOLING ==================== -->
+        <section class="step-panel hidden" data-step-panel="5">
+          <div class="control-card" data-search-group data-search-step="5" data-search-keywords="nozzle layer height hidden seam 噴嘴 層高 接縫">
+            <div class="control-card-title">
+              <span data-i18n="print.sliceTitle">噴嘴、層高與接縫</span>
+            </div>
+            <div class="control-row">
+              <label for="nozzle-select" data-i18n="print.nozzle">噴嘴 / 線寬</label>
+              <select id="nozzle-select">
+                <option value="0.4" selected>0.4 mm</option>
+                <option value="0.8">0.8 mm</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label for="layer-height-slider" data-i18n="print.layerHeight">層高 (mm)</label>
+              <span id="layer-height-value" class="mono">0.20</span>
+            </div>
+            <input id="layer-height-slider" type="range" min="0.12" max="1.00" step="0.04" value="0.20" />
+            <div class="control-row">
+              <label for="seam-tuck-slider" data-i18n="print.seamTuck">隱藏接縫內縮 (mm)</label>
+              <span id="seam-tuck-value" class="mono">0.20</span>
+            </div>
+            <input id="seam-tuck-slider" type="range" min="0.00" max="0.40" step="0.02" value="0.20" />
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="5" data-search-keywords="speed preset lampshade fine accel m204 prime tail post swap slowdown 速度預設 燈罩精細 內縮預擠 擦料塔 換頭降速">
+            <div class="control-card-title">
+              <span data-i18n="print.qualityTitle">速度預設與換頭穩壓</span>
+            </div>
+            <div class="control-row">
+              <label for="quality-preset-select" data-i18n="print.speedPreset">速度預設</label>
+              <select id="quality-preset-select">
+                <option value="0" selected data-i18n="print.presetStd">標準模式 (80mm/s)</option>
+                <option value="1" data-i18n="print.presetFine">燈罩精細 (35mm/s)</option>
+              </select>
+            </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="quality-speed-slider" data-i18n="print.printSpeed">外壁速度 (mm/s)</label>
                   <span id="quality-speed-value" class="mono">80</span>
                 </div>
                 <input id="quality-speed-slider" type="range" min="25" max="80" step="1" value="80" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="quality-accel-slider">Accel (M204)</label>
+                  <label for="quality-accel-slider" data-i18n="print.accel">加速度 (M204)</label>
                   <span id="quality-accel-value" class="mono">5000</span>
                 </div>
                 <input id="quality-accel-slider" type="range" min="1500" max="5000" step="100" value="5000" />
               </div>
             </div>
             <div class="control-row">
-              <label for="quality-prime-tail-slider">免擦料塔內縮預擠 (Internal Prime Tail)</label>
+              <label for="quality-prime-tail-slider" data-i18n="print.primeTail">免擦料塔內縮預擠 (Internal Prime Tail)</label>
               <span id="quality-prime-tail-value" class="mono">6.0mm</span>
             </div>
             <input id="quality-prime-tail-slider" type="range" min="0.0" max="12.0" step="0.5" value="6.0" />
             <div class="control-row">
-              <label for="quality-post-swap-slider">換頭首段降速 (Post-Swap Slowdown)</label>
+              <label for="quality-post-swap-slider" data-i18n="print.postSwap">換頭首段降速 (Post-Swap Slowdown)</label>
               <span id="quality-post-swap-value" class="mono">8.0mm</span>
             </div>
             <input id="quality-post-swap-slider" type="range" min="0.0" max="15.0" step="0.5" value="8.0" />
-            <p class="hint">走 G-code 時可取代外部 Prime Tower；若走 .3mf 建議於 Bambu Studio 保留小型擦料塔</p>
+            <p class="hint" data-i18n="print.primeHint">走 .gcode 可取代外部擦料塔；若走 .3mf 建議於 Bambu Studio 保留小型擦料塔。</p>
           </div>
-        </details>
 
-        <!-- [UI-HIERARCHY: L1=Print/Export | L2=Active Cooling Engine (X2D P1 Part Fan + P2 Aux Fan)] -->
-        <details class="tpl-details" data-ui-section="active-cooling">
-          <summary>ACTIVE COOLING（X2D 雙風扇 P1＋P2 強冷引擎）</summary>
-          <div class="tpl-body">
-            <label class="checkbox-label lit-toggle-row">
+          <div class="control-card" data-search-group data-search-step="5" data-search-keywords="cooling fan turbo p1 p2 aux overhang slowdown 冷卻 風扇 強風 懸垂">
+            <div class="control-card-title">
+              <span data-i18n="print.coolingTitle">X2D 雙風扇強冷引擎 (P1＋P2)</span>
+            </div>
+            <label class="checkbox-label">
               <input id="cool-turbo-toggle" type="checkbox" />
-              <span>開啟一鍵強風模式（Turbo: P1 100% ＋ P2 側吹）</span>
+              <span data-i18n="print.turboMode">開啟一鍵強風模式（P1 100% ＋ P2 側吹）</span>
             </label>
             <div class="tri-col">
               <div>
                 <div class="control-row">
-                  <label for="cool-p1-slider">P1 Part</label>
+                  <label for="cool-p1-slider" data-i18n="print.p1Fan">P1 吹料</label>
                   <span id="cool-p1-value" class="mono">70%</span>
                 </div>
                 <input id="cool-p1-slider" type="range" min="0" max="100" step="5" value="70" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="cool-p2-slider">P2 Aux</label>
+                  <label for="cool-p2-slider" data-i18n="print.p2Fan">P2 側吹</label>
                   <span id="cool-p2-value" class="mono">0%</span>
                 </div>
                 <input id="cool-p2-slider" type="range" min="0" max="100" step="5" value="0" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="cool-first-layers-slider">Off Lyr</label>
+                  <label for="cool-first-layers-slider" data-i18n="print.offLayers">首層免風</label>
                   <span id="cool-first-layers-value" class="mono">3</span>
                 </div>
                 <input id="cool-first-layers-slider" type="range" min="0" max="6" step="1" value="3" />
@@ -660,264 +894,403 @@
             </div>
             <label class="checkbox-label">
               <input id="cool-overhang-boost-toggle" type="checkbox" checked />
-              <span>動態懸垂／編織偵測加壓與降速定型</span>
+              <span data-i18n="print.overhangBoost">動態懸垂／編織偵測加壓與降速</span>
             </label>
             <div class="dual-col">
               <div>
                 <div class="control-row">
-                  <label for="cool-overhang-deg-slider">Overhang °</label>
+                  <label for="cool-overhang-deg-slider" data-i18n="print.overhangDeg">懸垂門檻</label>
                   <span id="cool-overhang-deg-value" class="mono">40°</span>
                 </div>
                 <input id="cool-overhang-deg-slider" type="range" min="25" max="65" step="1" value="40" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="cool-slowdown-slider">Slowdown</label>
+                  <label for="cool-slowdown-slider" data-i18n="print.slowdown">降速比例</label>
                   <span id="cool-slowdown-value" class="mono">70%</span>
                 </div>
                 <input id="cool-slowdown-slider" type="range" min="40" max="100" step="5" value="70" />
               </div>
             </div>
           </div>
-        </details>
 
-        <details class="tpl-details">
-          <summary>X2D 機型 G-code 範本（Start / Toolchange / End）</summary>
-          <div class="tpl-body">
-            <label class="tpl-label" for="gcode-start-tpl">Start G-code（支援 {BED_TEMP} / {NOZZLE_TEMP}）</label>
-            <textarea id="gcode-start-tpl" class="tpl-textarea" spellcheck="false"></textarea>
-            <label class="tpl-label" for="gcode-tool-tpl">Toolchange G-code（支援 {TOOL} / {NEXT_TOOL}）</label>
-            <textarea id="gcode-tool-tpl" class="tpl-textarea tpl-short" spellcheck="false"></textarea>
-            <label class="tpl-label" for="gcode-end-tpl">End G-code</label>
-            <textarea id="gcode-end-tpl" class="tpl-textarea" spellcheck="false"></textarea>
-            <button id="gcode-tpl-reset-btn" class="mini-btn" type="button">重設 X2D 預設範本</button>
-          </div>
-        </details>
-        <p class="hint">3MF 切片請對齊層高（預設 0.20 mm）；G-code 匯出含 X2D 邊界防呆與雙風扇強冷（M106 P1 / P2）</p>
-      </section>
+          <div class="control-card" data-search-group data-search-step="5" data-search-keywords="export 3mf gcode template start toolchange end 匯出 範本">
+            <button id="export-3mf-btn" class="export-btn" type="button" data-i18n="print.export3mf">匯出雙色 .3MF（Bambu Studio）</button>
+            <button id="export-gcode-btn" class="export-btn secondary-export" type="button" data-i18n="print.exportGcode">匯出 X2D .GCODE（ToolpathIR）</button>
 
-      <!-- [UI-HIERARCHY: L1=Stage/Look | L2=Procedural Interior Stage + Filament Finish + Darkroom Lit Mode] -->
-      <section class="panel-section" data-ui-section="studio-stage">
-        <h2>5. STUDIO STAGE, MATERIALS &amp; LIT MODE</h2>
-        <div class="control-row">
-          <label for="studio-stage-select">Stage Preset</label>
-          <select id="studio-stage-select">
-            <option value="cyclorama" selected>Gallery Dark（深炭無限漸層）</option>
-            <option value="gallery_light">Gallery Warm（藝廊暖白漸層）</option>
-            <option value="nordic_mist">Nordic Mist（北歐霧藍漸層）</option>
-            <option value="studio_grid">Studio Grid（純工作網格）</option>
-          </select>
-        </div>
-        <div class="control-row">
-          <label for="studio-bg-picker">Backdrop Color（放射漸層色）</label>
-          <div class="bg-picker-wrap">
-            <input id="studio-bg-picker" type="color" value="#23262d" aria-label="Backdrop radial gradient color" />
-            <span id="studio-bg-hex" class="mono">#23262D</span>
+            <details class="tpl-details">
+              <summary data-i18n="print.tplTitle">X2D G-code 範本（Start / Toolchange / End）</summary>
+              <div class="tpl-body">
+                <label class="tpl-label" for="gcode-start-tpl" data-i18n="print.tplStart">Start G-code（支援 {BED_TEMP} / {NOZZLE_TEMP}）</label>
+                <textarea id="gcode-start-tpl" class="tpl-textarea" spellcheck="false"></textarea>
+                <label class="tpl-label" for="gcode-tool-tpl" data-i18n="print.tplTool">Toolchange G-code（支援 {TOOL} / {NEXT_TOOL}）</label>
+                <textarea id="gcode-tool-tpl" class="tpl-textarea tpl-short" spellcheck="false"></textarea>
+                <label class="tpl-label" for="gcode-end-tpl" data-i18n="print.tplEnd">End G-code</label>
+                <textarea id="gcode-end-tpl" class="tpl-textarea" spellcheck="false"></textarea>
+                <button id="gcode-tpl-reset-btn" class="mini-btn" type="button" data-i18n="print.tplReset">重設 X2D 預設範本</button>
+              </div>
+            </details>
           </div>
-        </div>
-        <div class="bg-swatch-row" aria-label="Quick backdrop color swatches">
-          <button class="bg-swatch" data-bg-hex="#23262d" style="background:#23262d" type="button" title="Obsidian Charcoal"></button>
-          <button class="bg-swatch" data-bg-hex="#18202c" style="background:#18202c" type="button" title="Deep Slate"></button>
-          <button class="bg-swatch" data-bg-hex="#1c2420" style="background:#1c2420" type="button" title="Forest Noir"></button>
-          <button class="bg-swatch" data-bg-hex="#302826" style="background:#302826" type="button" title="Warm Espresso"></button>
-          <button class="bg-swatch" data-bg-hex="#cfc6ba" style="background:#cfc6ba" type="button" title="Clay Taupe"></button>
-          <button class="bg-swatch" data-bg-hex="#d6e0e8" style="background:#d6e0e8" type="button" title="Nordic Mist"></button>
-          <button class="bg-swatch" data-bg-hex="#ece9e2" style="background:#ece9e2" type="button" title="Gallery Warm"></button>
-        </div>
-        <div class="control-row">
-          <label for="studio-time-slider">Time of Day（日夜光影）</label>
-          <span id="studio-time-value" class="mono">13:30</span>
-        </div>
-        <input id="studio-time-slider" type="range" min="6.0" max="22.0" step="0.5" value="13.5" />
-        <label class="checkbox-label">
-          <input id="studio-table-toggle" type="checkbox" checked />
-          <span>柔和地面接觸陰影（Infinite Shadow Floor）</span>
-        </label>
-        <label class="checkbox-label">
-          <input id="studio-bbox-toggle" type="checkbox" />
-          <span>顯示 X2D 列印外框（僅 Studio Grid 生效）</span>
-        </label>
-        <div class="dual-col">
-          <div>
-            <div class="control-row"><label for="finish-a-select">Finish A (T0)</label></div>
-            <select id="finish-a-select" class="full-select">
-              <option value="matte_pla" selected>Matte PLA</option>
-              <option value="silk_pla">Silk PLA</option>
-              <option value="pla_cf">PLA-CF</option>
-              <option value="pla_wood">PLA Wood</option>
-              <option value="translucent_petg">Translucent PETG</option>
-              <option value="pa6_cf">PA6-CF</option>
-            </select>
-          </div>
-          <div>
-            <div class="control-row"><label for="finish-b-select">Finish B (T1)</label></div>
-            <select id="finish-b-select" class="full-select">
-              <option value="matte_pla" selected>Matte PLA</option>
-              <option value="silk_pla">Silk PLA</option>
-              <option value="pla_cf">PLA-CF</option>
-              <option value="pla_wood">PLA Wood</option>
-              <option value="translucent_petg">Translucent PETG</option>
-              <option value="pa6_cf">PA6-CF</option>
-            </select>
-          </div>
-        </div>
-        <div class="sub-divider">DARKROOM LIT MODE</div>
-        <label class="checkbox-label lit-toggle-row">
-          <input id="lit-mode-toggle" type="checkbox" />
-          <span>開啟暗房點燈預覽（Lit Mode）</span>
-        </label>
+        </section>
 
-        <div class="control-row">
-          <label for="lit-temp-slider">Color Temp (K)</label>
-          <span id="lit-temp-value" class="mono">2700K</span>
-        </div>
-        <input id="lit-temp-slider" type="range" min="2200" max="6500" step="100" value="2700" />
-
-        <div class="dual-col">
-          <div>
-            <div class="control-row">
-              <label for="lit-intensity-slider">Intensity</label>
-              <span id="lit-intensity-value" class="mono">1.8</span>
+        <!-- ==================== STEP 6: SHARE, LIT MODE & SHOWCASE ==================== -->
+        <section class="step-panel hidden" data-step-panel="6">
+          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="lit mode darkroom lamp kelvin intensity translucency 點燈 暗房 色溫 透光">
+            <div class="control-card-title">
+              <span data-i18n="share.litTitle">暗房點燈預覽 (Lit Mode)</span>
             </div>
-            <input id="lit-intensity-slider" type="range" min="0.2" max="4.0" step="0.1" value="1.8" />
-          </div>
-          <div>
             <div class="control-row">
-              <label for="lit-z-slider">Light Z</label>
-              <span id="lit-z-value" class="mono">48%</span>
+              <label for="lit-temp-slider" data-i18n="share.litTemp">色溫 (K)</label>
+              <span id="lit-temp-value" class="mono">2700K</span>
             </div>
-            <input id="lit-z-slider" type="range" min="10" max="90" step="2" value="48" />
+            <input id="lit-temp-slider" type="range" min="2200" max="6500" step="100" value="2700" />
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="lit-intensity-slider" data-i18n="share.litIntensity">燈泡亮度</label>
+                  <span id="lit-intensity-value" class="mono">1.8</span>
+                </div>
+                <input id="lit-intensity-slider" type="range" min="0.2" max="4.0" step="0.1" value="1.8" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="lit-z-slider" data-i18n="share.litZ">燈泡高度</label>
+                  <span id="lit-z-value" class="mono">48%</span>
+                </div>
+                <input id="lit-z-slider" type="range" min="10" max="90" step="2" value="48" />
+              </div>
+            </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="lit-trans-a-slider" data-i18n="share.transA">透光度 A</label>
+                  <span id="lit-trans-a-value" class="mono">0.85</span>
+                </div>
+                <input id="lit-trans-a-slider" type="range" min="0.00" max="1.00" step="0.05" value="0.85" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="lit-trans-b-slider" data-i18n="share.transB">透光度 B</label>
+                  <span id="lit-trans-b-value" class="mono">0.20</span>
+                </div>
+                <input id="lit-trans-b-slider" type="range" min="0.00" max="1.00" step="0.05" value="0.20" />
+              </div>
+            </div>
+            <label class="checkbox-label">
+              <input id="lit-proj-toggle" type="checkbox" checked />
+              <span data-i18n="share.litProj">燈光投影映射（牆面與桌面光影）</span>
+            </label>
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="lit-beam-softness-slider" data-i18n="share.beamSoftness">光斑柔焦</label>
+                  <span id="lit-beam-softness-value" class="mono">35%</span>
+                </div>
+                <input id="lit-beam-softness-slider" type="range" min="0" max="100" step="1" value="35" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="lit-proj-intensity-slider" data-i18n="share.projIntensity">投影強度</label>
+                  <span id="lit-proj-intensity-value" class="mono">100%</span>
+                </div>
+                <input id="lit-proj-intensity-slider" type="range" min="0" max="200" step="5" value="100" />
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div class="dual-col">
-          <div>
+          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="stage backdrop color radial gradient time of day shadow floor bbox 背景 漸層 調色盤 日夜 光影 外框">
+            <div class="control-card-title">
+              <span data-i18n="share.stageTitle">背景漸層與日夜光影</span>
+            </div>
             <div class="control-row">
-              <label for="lit-trans-a-slider">Trans A (Odd)</label>
-              <span id="lit-trans-a-value" class="mono">0.85</span>
+              <label for="studio-bg-picker" data-i18n="share.bgColor">放射漸層底色</label>
+              <div class="bg-picker-wrap">
+                <input id="studio-bg-picker" type="color" value="#ece9e2" aria-label="Backdrop radial gradient color" />
+                <span id="studio-bg-hex" class="mono">#ECE9E2</span>
+              </div>
             </div>
-            <input id="lit-trans-a-slider" type="range" min="0.00" max="1.00" step="0.05" value="0.85" />
-          </div>
-          <div>
+            <div class="bg-swatch-row" aria-label="Quick backdrop color swatches">
+              <button class="bg-swatch" data-bg-hex="#23262d" style="background:#23262d" type="button" title="黑曜深炭"></button>
+              <button class="bg-swatch" data-bg-hex="#18202c" style="background:#18202c" type="button" title="深岩板藍"></button>
+              <button class="bg-swatch" data-bg-hex="#1c2420" style="background:#1c2420" type="button" title="墨綠森林"></button>
+              <button class="bg-swatch" data-bg-hex="#302826" style="background:#302826" type="button" title="深焙濃縮"></button>
+              <button class="bg-swatch" data-bg-hex="#cfc6ba" style="background:#cfc6ba" type="button" title="暖灰陶土"></button>
+              <button class="bg-swatch" data-bg-hex="#d6e0e8" style="background:#d6e0e8" type="button" title="北歐霧藍"></button>
+              <button class="bg-swatch" data-bg-hex="#ece9e2" style="background:#ece9e2" type="button" title="暖白藝廊"></button>
+            </div>
             <div class="control-row">
-              <label for="lit-trans-b-slider">Trans B (Even)</label>
-              <span id="lit-trans-b-value" class="mono">0.20</span>
+              <label for="studio-time-slider" data-i18n="share.timeOfDay">日夜光影時間</label>
+              <span id="studio-time-value" class="mono">13:00</span>
             </div>
-            <input id="lit-trans-b-slider" type="range" min="0.00" max="1.00" step="0.05" value="0.20" />
+            <input id="studio-time-slider" type="range" min="6.0" max="22.0" step="0.5" value="13.0" />
+            <label class="checkbox-label">
+              <input id="studio-table-toggle" type="checkbox" checked />
+              <span data-i18n="share.shadowFloor">柔和地面接觸陰影</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="studio-bbox-toggle" type="checkbox" />
+              <span data-i18n="share.bboxToggle">顯示 X2D 列印外框（僅 Studio Grid）</span>
+            </label>
           </div>
-        </div>
-      </section>
 
-      <section class="panel-section">
-        <h2>6. SHOWCASE EXPORT (PNG &amp; 360°)</h2>
-        <div class="control-row">
-          <label for="png-res-select">PNG Resolution</label>
-          <select id="png-res-select">
-            <option value="1920x1080" selected>1920×1080 (16:9)</option>
-            <option value="1080x1080">1080×1080 (1:1)</option>
-            <option value="2048x2048">2048×2048 (2K)</option>
-          </select>
-        </div>
-        <div class="toggle-row">
-          <label class="checkbox-label">
-            <input id="png-transparent-toggle" type="checkbox" />
-            <span>Transparent BG</span>
-          </label>
-          <label class="checkbox-label">
-            <input id="showcase-hide-grid" type="checkbox" checked />
-            <span>Hide Grid / Axes</span>
-          </label>
-          <label class="checkbox-label">
-            <input id="png-spec-strip-toggle" type="checkbox" checked />
-            <span>Spec Strip（底部規格條）</span>
-          </label>
-        </div>
-        <button id="export-png-btn" class="export-btn secondary-export" type="button">
-          匯出高解析渲染圖（PNG）
-        </button>
+          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="png render spec strip transparent video 360 turntable 渲染 規格條 影片 錄製">
+            <div class="control-card-title">
+              <span data-i18n="share.pngTitle">高解析上架渲染圖 (PNG)</span>
+            </div>
+            <div class="control-row">
+              <label for="png-res-select" data-i18n="share.pngRes">解析度</label>
+              <select id="png-res-select">
+                <option value="1920x1080" selected>1920×1080 (16:9)</option>
+                <option value="1080x1080">1080×1080 (1:1)</option>
+                <option value="2048x2048">2048×2048 (2K)</option>
+              </select>
+            </div>
+            <div class="dual-col">
+              <label class="checkbox-label">
+                <input id="png-transparent-toggle" type="checkbox" />
+                <span data-i18n="share.transparentBg">透明背景</span>
+              </label>
+              <label class="checkbox-label">
+                <input id="showcase-hide-grid" type="checkbox" checked />
+                <span data-i18n="share.hideGrid">隱藏格線</span>
+              </label>
+            </div>
+            <label class="checkbox-label">
+              <input id="png-spec-strip-toggle" type="checkbox" checked />
+              <span data-i18n="share.specStrip">底部規格條</span>
+            </label>
+            <button id="export-png-btn" class="export-btn secondary-export" type="button" data-i18n="share.exportPng">匯出高解析渲染圖 (PNG)</button>
 
-        <div class="sub-divider">360° TURNTABLE VIDEO</div>
-        <div class="tri-col">
-          <div>
-            <div class="control-row"><label for="vid-res-select">Size</label></div>
-            <select id="vid-res-select" class="full-select">
-              <option value="1920x1080" selected>1080p</option>
-              <option value="1080x1080">1080²</option>
-            </select>
+            <div class="control-card-title" style="margin-top:6px;">
+              <span data-i18n="share.videoTitle">360° 轉盤展示影片</span>
+            </div>
+            <div class="tri-col">
+              <div>
+                <div class="control-row"><label for="vid-res-select" data-i18n="share.vidSize">畫質</label></div>
+                <select id="vid-res-select" class="full-select">
+                  <option value="1920x1080" selected>1080p</option>
+                  <option value="1080x1080">1080²</option>
+                </select>
+              </div>
+              <div>
+                <div class="control-row"><label for="vid-dur-select" data-i18n="share.vidDur">秒數</label></div>
+                <select id="vid-dur-select" class="full-select">
+                  <option value="6" selected>6s</option>
+                  <option value="10">10s</option>
+                </select>
+              </div>
+              <div>
+                <div class="control-row"><label for="vid-fps-select" data-i18n="share.vidFps">幀率</label></div>
+                <select id="vid-fps-select" class="full-select">
+                  <option value="30" selected>30</option>
+                  <option value="60">60</option>
+                </select>
+              </div>
+            </div>
+            <div class="action-row">
+              <button id="export-video-btn" class="export-btn" type="button" data-i18n="share.recordVideo">錄製 360° 影片</button>
+              <button id="cancel-video-btn" class="export-btn cancel-btn hidden" type="button" data-i18n="share.cancelVideo">取消錄製</button>
+            </div>
+            <div id="video-progress-wrap" class="progress-wrap hidden">
+              <div class="progress-track">
+                <div id="video-progress-bar" class="progress-fill"></div>
+              </div>
+              <span id="video-progress-text" class="mono">0%</span>
+            </div>
           </div>
-          <div>
-            <div class="control-row"><label for="vid-dur-select">Duration</label></div>
-            <select id="vid-dur-select" class="full-select">
-              <option value="6" selected>6s</option>
-              <option value="10">10s</option>
-            </select>
-          </div>
-          <div>
-            <div class="control-row"><label for="vid-fps-select">FPS</label></div>
-            <select id="vid-fps-select" class="full-select">
-              <option value="30" selected>30</option>
-              <option value="60">60</option>
-            </select>
-          </div>
-        </div>
+        </section>
+      </div>
 
-        <div class="action-row">
-          <button id="export-video-btn" class="export-btn" type="button">
-            錄製 360° 影片
-          </button>
-          <button id="cancel-video-btn" class="export-btn cancel-btn hidden" type="button">
-            取消錄製
-          </button>
-        </div>
-
-        <div id="video-progress-wrap" class="progress-wrap hidden">
-          <div class="progress-track">
-            <div id="video-progress-bar" class="progress-fill"></div>
-          </div>
-          <span id="video-progress-text" class="mono">0%</span>
-        </div>
-      </section>
-
-      <!-- [UI-HIERARCHY: L1=Telemetry | L2=PrintTelemetry Summary Card (Time / Filament / Split A+B / Swaps / X2D Fit)] -->
-      <section class="panel-section" data-ui-section="print-telemetry" aria-live="polite">
-        <h2>TELEMETRY (X2D ESTIMATE)</h2>
-        <div class="kv-grid">
-          <span class="label">WASM</span>
-          <span id="wasm-status" class="value status-pending">LOADING...</span>
-          <span class="label">TIME</span>
-          <span id="tel-time" class="value">—</span>
-          <span class="label">FILAMENT</span>
-          <span id="tel-filament" class="value">—</span>
-          <span class="label">SPLIT A/B</span>
-          <span id="tel-split" class="value">—</span>
-          <span class="label">SWAPS</span>
-          <span id="tel-swaps" class="value">—</span>
-          <span class="label">BOUNDS</span>
-          <span id="model-bounds" class="value">—</span>
-          <span class="label">LAYERS</span>
-          <span id="slice-layers" class="value">—</span>
-          <span class="label">SOLID TRIS</span>
-          <span id="solid-tris" class="value">—</span>
-          <span class="label">X2D FIT</span>
-          <span id="volume-status" class="value">—</span>
-        </div>
-      </section>
-
-      <section class="panel-section log-section">
-        <h2>CONSOLE LOG</h2>
-        <pre id="status-log"></pre>
-      </section>
+      <div class="drawer-footer">
+        <button id="step-prev-btn" type="button" disabled data-i18n="nav.prev">← 上一步</button>
+        <button id="step-next-btn" type="button" data-i18n="nav.next">下一步 →</button>
+      </div>
     </aside>
 
-    <main id="viewport">
-      <div id="viewport-oob-banner" class="viewport-oob-banner mono hidden" role="alert">OUT OF BOUNDS</div>
-      <div id="viewport-dims-hud" class="viewport-dims-hud mono" aria-live="polite">
-        <span class="dims-dot"></span>
-        <span id="viewport-dims-text">— × — × — mm</span>
+    <!-- 4A. Right Top Independent Toolbar -->
+    <div id="top-right-toolbar">
+      <button id="focus-canvas-btn" class="toolbar-pill-btn focus-canvas-btn" type="button" data-i18n-title="top.focusCanvas" title="專注畫布" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+          <path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span id="focus-canvas-label" data-i18n="top.focusCanvas">專注畫布</span>
+      </button>
+      <button id="lang-toggle-btn" class="toolbar-pill-btn" type="button" data-i18n="top.langBtn" title="Switch language">EN</button>
+      <button id="lit-quick-btn" class="toolbar-pill-btn lit-bulb-btn" type="button" data-i18n-title="top.litQuick" title="點燈預覽" aria-pressed="false">
+        <svg class="lit-bulb-svg" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path class="bulb-glass" d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.65c.65.54 1.15 1.33 1.3 2.15l.08.45h4.84l.08-.45c.15-.82.65-1.61 1.3-2.15A6 6 0 0 0 12 3z" />
+        </svg>
+      </button>
+      <button id="theme-toggle-btn" class="toolbar-pill-btn" type="button" title="Toggle Dark / Warm Stone theme">☾</button>
+      <button id="sfx-toggle-btn" class="toolbar-pill-btn" type="button" title="介面微音效：開啟" aria-pressed="true">
+        <svg class="icon-sfx-on" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg class="icon-sfx-off" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <button id="guide-btn" class="toolbar-pill-btn" type="button" data-i18n="top.guide">操作指南</button>
+    </div>
+
+    <!-- 4B. Right Status, PrintTelemetry & Viewport Card -->
+    <aside id="right-panel" class="floating-panel" aria-label="Print telemetry and viewport controls">
+      <div class="right-sticky-header">
+        <div id="ready-pill" role="status" aria-live="polite">
+          <span class="ready-dot"></span>
+          <span id="ready-pill-text">可直接列印</span>
+        </div>
+        <button id="right-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
       </div>
-    </main>
+      <div class="right-scroll">
+
+        <!-- 2x2 PrintTelemetry Cards -->
+        <div class="metric-grid-2x2" data-ui-section="print-telemetry" aria-live="polite">
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="right.printTime">預估時間</span>
+            <span id="tel-time" class="metric-val">—</span>
+            <span id="tel-swaps" class="metric-sub">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="right.filament">耗材用量</span>
+            <span id="tel-filament" class="metric-val">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="right.layers">層數與輪廓</span>
+            <span id="slice-layers" class="metric-val" style="font-size:14px;">—</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="right.dimensions">模型尺寸 (mm)</span>
+            <span id="model-bounds" class="metric-val" style="font-size:13px;">—</span>
+          </div>
+        </div>
+
+        <div id="tel-split" class="split-summary-box" aria-live="polite">—</div>
+        <div id="clay-approx-tag" class="hidden" role="status" data-i18n="right.clayApprox">≈ 上次切片估算（切回雙色預覽即更新）</div>
+
+        <!-- CHECKS -->
+        <div class="right-section" aria-live="polite">
+          <div class="right-section-title" data-i18n="right.checksTitle">列印安全檢查</div>
+          <div class="checks-stack">
+            <div id="volume-status" class="safety-badge status-ok">—</div>
+            <div id="macro-overhang-badge" class="safety-badge status-ok hidden">MACRO OVERHANG SAFE: 0.0° ≤ 45°</div>
+            <button id="macro-turbo-btn" class="mini-btn hidden" type="button">一鍵開啟 X2D 強風扇（P1 100%＋P2 90%＋懸垂降速）</button>
+            <div id="overhang-badge" class="safety-badge status-ok">SAFE ≤ 0.24 mm (60% of 0.4mm nozzle)</div>
+            <div id="layer-height-badge" class="safety-badge status-ok">SAFE ≤ 0.32 mm (80% of 0.4mm nozzle)</div>
+            <div id="bridge-badge" class="safety-badge status-ok hidden">BRIDGE OK ≤ 12.0 mm</div>
+            <div id="weave-z-badge" class="safety-badge status-ok hidden">X2D CLEARANCE OK ≤ 1.00 mm</div>
+          </div>
+        </div>
+
+        <!-- VIEW -->
+        <div class="right-section">
+          <div class="right-section-title" data-i18n="right.viewTitle">視口顯示模式</div>
+          <div class="view-toggle-grid">
+            <label class="view-chip">
+              <input id="toggle-beads" type="checkbox" checked />
+              <span data-i18n="right.viewBeads">雙色成品</span>
+            </label>
+            <label class="view-chip">
+              <input id="toggle-clay" type="checkbox" />
+              <span data-i18n="right.viewClay">黏土雕塑</span>
+            </label>
+            <label class="view-chip">
+              <input id="toggle-slices" type="checkbox" />
+              <span data-i18n="right.viewSlices">路徑中心線</span>
+            </label>
+            <label class="view-chip">
+              <input id="toggle-mesh" type="checkbox" />
+              <span data-i18n="right.viewMesh">基礎網格</span>
+            </label>
+          </div>
+          <label class="view-chip">
+            <input id="lit-mode-toggle" type="checkbox" />
+            <span data-i18n="right.viewLit">點燈預覽</span>
+          </label>
+        </div>
+
+        <!-- STAGE -->
+        <div class="right-section">
+          <div class="right-section-title" data-i18n="right.stageTitle">背景舞台</div>
+          <div id="stage-pill-bar" class="stage-pill-bar" role="radiogroup" aria-label="Stage presets">
+            <button class="stage-pill-btn" data-stage-pill="cyclorama" type="button" data-i18n="stage.dark">深炭藝廊</button>
+            <button class="stage-pill-btn active" data-stage-pill="gallery_light" type="button" data-i18n="stage.warm">暖白藝廊</button>
+            <button class="stage-pill-btn" data-stage-pill="nordic_mist" type="button" data-i18n="stage.mist">北歐霧藍</button>
+            <button class="stage-pill-btn" data-stage-pill="studio_grid" type="button" data-i18n="stage.grid">工作網格</button>
+          </div>
+          <button id="stage-more-btn" class="mini-btn stage-more-btn" type="button" data-i18n="right.stageMore">更多背景與光影設定 →</button>
+          <select id="studio-stage-select" class="full-select hidden" aria-label="Stage preset">
+            <option value="cyclorama" data-i18n="stage.dark">深炭藝廊</option>
+            <option value="gallery_light" selected data-i18n="stage.warm">暖白藝廊</option>
+            <option value="nordic_mist" data-i18n="stage.mist">北歐霧藍</option>
+            <option value="studio_grid" data-i18n="stage.grid">工作網格</option>
+          </select>
+        </div>
+
+        <!-- Engine Telemetry & Console Accordion -->
+        <details class="tpl-details">
+          <summary data-i18n="right.consoleTitle">引擎狀態與日誌</summary>
+          <div class="tpl-body">
+            <div class="kv-grid">
+              <span class="label" data-i18n="right.engineLabel">WASM 引擎</span>
+              <span id="wasm-status" class="value status-pending">LOADING...</span>
+              <span class="label" data-i18n="right.trisLabel">三角面數</span>
+              <span id="solid-tris" class="value">—</span>
+            </div>
+            <pre id="status-log"></pre>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- 5. Bottom-Center Floating Dock -->
+    <div id="bottom-dock-wrap">
+      <div class="dock-hint" data-i18n="dock.hint">左鍵拖曳旋轉 360° · 右鍵平移 · 滾輪縮放</div>
+      <div id="bottom-dock" class="floating-panel">
+        <button id="dock-undo-btn" class="dock-btn" type="button" data-i18n-title="dock.undoHint" title="復原最近一筆黏土筆刷筆觸（步驟 4 可用）" disabled>
+          <span>↶</span>
+          <span data-i18n="dock.undo">復原筆觸</span>
+        </button>
+        <button id="dock-color-a-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" title="切換耗材 A (T0) 顯示">
+          <span id="dock-swatch-a" class="dock-swatch" style="background:#f0e4d0"></span>
+          <svg class="dock-eye icon-eye-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
+          <svg class="dock-eye icon-eye-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2.8 2.8 0 0 0 3.7 3.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.5 7 10 7a10 10 0 0 0 3.7-.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          <span id="dock-color-a-label" data-i18n="dock.showA">顯示 A</span>
+        </button>
+        <button id="dock-color-b-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" title="切換耗材 B (T1) 顯示">
+          <span id="dock-swatch-b" class="dock-swatch" style="background:#243447"></span>
+          <svg class="dock-eye icon-eye-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
+          <svg class="dock-eye icon-eye-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2.8 2.8 0 0 0 3.7 3.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.5 7 10 7a10 10 0 0 0 3.7-.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          <span id="dock-color-b-label" data-i18n="dock.showB">顯示 B</span>
+        </button>
+        <button id="fit-view-btn" class="dock-btn" type="button">
+          <span>⌖</span>
+          <span data-i18n="dock.fit">重置視角</span>
+        </button>
+        <button id="dock-export-btn" class="dock-export-primary" type="button" aria-expanded="false" aria-controls="dock-export-popover">
+          <span>↓</span>
+          <span data-i18n="dock.export">匯出</span>
+        </button>
+
+        <div id="dock-export-popover" class="floating-panel hidden" role="menu">
+          <button id="dock-export-3mf" class="export-btn" type="button" role="menuitem" data-i18n="dock.export3mf">下載雙色 .3MF</button>
+          <button id="dock-export-gcode" class="export-btn secondary-export" type="button" role="menuitem" data-i18n="dock.exportGcode">下載 X2D .GCODE</button>
+          <button id="dock-export-png" class="mini-btn" type="button" role="menuitem" data-i18n="dock.exportPng">下載渲染圖 PNG</button>
+          <button id="dock-export-video" class="mini-btn" type="button" role="menuitem" data-i18n="dock.exportVideo">錄製 360° 影片</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lightweight Guide Modal -->
+    <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+      <div class="floating-panel modal-card">
+        <h2 id="guide-modal-title" data-i18n="guide.title">Halftone Sculpt Studio 操作指南</h2>
+        <p data-i18n="guide.body">依左側 6 個步驟完成設計：Shape（巨觀形體）→ Profile（2D 曲線）→ Surface（半色調紋理、鏤空與雙色編織）→ Sculpt（60fps 黏土筆刷）→ Print（燈罩精細降速與免擦料塔預擠）→ Share（點燈預覽與規格圖匯出）。</p>
+        <button id="guide-close-btn" class="export-btn" type="button" data-i18n="guide.close">關閉</button>
+      </div>
+    </div>
   </div>
 
-  <script type="module" src="./main.js?v=phase8_8"></script>
+  <script type="module" src="./main.js?v=phase8_9_b3"></script>
 </body>
 </html>

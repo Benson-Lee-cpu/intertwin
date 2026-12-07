@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { kelvinToColor } from "./lit_mode.js?v=phase8_8";
+import { kelvinToColor } from "./lit_mode.js?v=phase8_9_b3";
 
 export const FILAMENT_FINISHES = {
   matte_pla: {
@@ -209,9 +209,9 @@ export class StudioStageController {
     this.studioLights = studioLights;
     this.getBuildHelpers = getBuildHelpers;
 
-    this.stageKey = "cyclorama";
-    this.backdropHex = STAGE_PRESETS.cyclorama.bgHex;
-    this.timeHour = STAGE_PRESETS.cyclorama.defaultHour;
+    this.stageKey = "gallery_light";
+    this.backdropHex = STAGE_PRESETS.gallery_light.bgHex;
+    this.timeHour = STAGE_PRESETS.gallery_light.defaultHour;
     this.tableVisible = true;
     this.litEnabled = false;
     this.brushModeActive = false;
@@ -258,7 +258,204 @@ export class StudioStageController {
     this.shadowFloorMesh.castShadow = false;
     this.scene.add(this.shadowFloorMesh);
 
+    // Lightweight Lit Mode Cylindrical Transmittance Projection Receivers (Table + Curved Gallery Wall)
+    const initRgba = new Uint8Array(256 * 128 * 4).fill(255);
+    this.transTexture = new THREE.DataTexture(initRgba, 256, 128, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.transTexture.wrapS = THREE.RepeatWrapping;
+    this.transTexture.wrapT = THREE.ClampToEdgeWrapping;
+    this.transTexture.generateMipmaps = true;
+    this.transTexture.minFilter = THREE.LinearMipmapLinearFilter;
+    this.transTexture.magFilter = THREE.LinearFilter;
+    this.transTexture.colorSpace = THREE.SRGBColorSpace;
+    this.transTexture.needsUpdate = true;
+
+    this.projEnabled = true;
+    this.projUniforms = {
+      uTransMap: { value: this.transTexture },
+      uProjEnabled: { value: 0.0 },
+      uLightPos: { value: new THREE.Vector3(0, 0, 75) },
+      uLightColor: { value: kelvinToColor(2700) },
+      uLightIntensity: { value: 1.8 },
+      uProjIntensity: { value: 1.0 },
+      uBeamSoftness: { value: 1.925 },
+      uCylMinZ: { value: 0.0 },
+      uCylMaxZ: { value: 168.0 },
+      uCylRadius: { value: 45.0 },
+      uBottomMode: { value: 0.0 },
+      uBottomHoleR: { value: 0.0 },
+      uCylCompatible: { value: 1.0 },
+    };
+
+    const tableProjMat = this._createProjectionMaterial(false);
+    const wallProjMat = this._createProjectionMaterial(true);
+
+    this.projTableMesh = new THREE.Mesh(new THREE.CircleGeometry(460, 64), tableProjMat);
+    this.projTableMesh.position.set(0, 0, -0.02);
+    this.projTableMesh.visible = false;
+    this.projTableMesh.renderOrder = 2;
+    this.scene.add(this.projTableMesh);
+
+    const wallGeo = new THREE.CylinderGeometry(340, 340, 560, 64, 1, true);
+    wallGeo.rotateX(Math.PI / 2);
+    this.projWallMesh = new THREE.Mesh(wallGeo, wallProjMat);
+    this.projWallMesh.position.set(0, 0, 280);
+    this.projWallMesh.visible = false;
+    this.projWallMesh.renderOrder = 2;
+    this.scene.add(this.projWallMesh);
+
     this.redrawRadialBackdrop(this.backdropHex, false);
+  }
+
+  _createProjectionMaterial(isWall) {
+    const shared = this.projUniforms;
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x000000,
+      roughness: 1.0,
+      metalness: 0.0,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: isWall ? THREE.BackSide : THREE.FrontSide,
+    });
+    const isWallUniform = { value: isWall ? 1.0 : 0.0 };
+
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, shared, { uIsWall: isWallUniform });
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec3 vProjWorldPos;
+          varying vec3 vProjWorldNormal;`
+        )
+        .replace(
+          "#include <worldpos_vertex>",
+          `#include <worldpos_vertex>
+          vProjWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vProjWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          uniform sampler2D uTransMap;
+          uniform float uProjEnabled;
+          uniform vec3 uLightPos;
+          uniform vec3 uLightColor;
+          uniform float uLightIntensity;
+          uniform float uProjIntensity;
+          uniform float uBeamSoftness;
+          uniform float uCylMinZ;
+          uniform float uCylMaxZ;
+          uniform float uCylRadius;
+          uniform float uBottomMode;
+          uniform float uBottomHoleR;
+          uniform float uCylCompatible;
+          uniform float uIsWall;
+          varying vec3 vProjWorldPos;
+          varying vec3 vProjWorldNormal;`
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          if (uProjEnabled > 0.5 && uProjIntensity > 0.001) {
+            vec3 toSurf = vProjWorldPos - uLightPos;
+            float dist = length(toSurf);
+            vec3 dir = toSurf / max(dist, 0.001);
+            vec3 nWorld = normalize(vProjWorldNormal) * (uIsWall > 0.5 ? -1.0 : 1.0);
+            float ndotl = clamp(dot(nWorld, -dir), 0.0, 1.0);
+            float atten = 1.0 / (1.0 + 0.000016 * dist * dist);
+
+            vec3 trans = vec3(0.0);
+            if (uCylCompatible < 0.5) {
+              trans = vec3(0.32);
+            } else {
+              float rXY = length(dir.xy);
+              bool hitBottom = false;
+              if (dir.z < -0.0001 && vProjWorldPos.z <= uCylMinZ + 0.5) {
+                float tBot = (uCylMinZ - uLightPos.z) / dir.z;
+                float rBotHit = tBot * rXY;
+                if (tBot > 0.0 && rBotHit <= uCylRadius) {
+                  hitBottom = true;
+                  if (uBottomMode < 0.5) {
+                    trans = vec3(1.0);
+                  } else if (uBottomMode < 1.5) {
+                    trans = vec3(0.0);
+                  } else {
+                    float holeMask = 1.0 - smoothstep(max(0.5, uBottomHoleR - 2.0), uBottomHoleR + 1.5, rBotHit);
+                    trans = vec3(holeMask);
+                  }
+                }
+              }
+
+              if (!hitBottom) {
+                float tCyl = uCylRadius / max(rXY, 0.0001);
+                float zHit = uLightPos.z + dir.z * tCyl;
+                if (zHit > uCylMaxZ) {
+                  float topSoft = smoothstep(uCylMaxZ, uCylMaxZ + 8.0, zHit);
+                  trans = vec3(mix(0.55, 0.92, topSoft));
+                } else if (zHit < uCylMinZ) {
+                  trans = uBottomMode < 0.5 ? vec3(0.65) : vec3(0.0);
+                } else {
+                  float theta = mod(atan(dir.y, dir.x), 6.2831853);
+                  float u = theta / 6.2831853;
+                  float v = clamp((zHit - uCylMinZ) / max(uCylMaxZ - uCylMinZ, 1.0), 0.0, 1.0);
+                  trans = textureLod(uTransMap, vec2(u, v), uBeamSoftness).rgb;
+                }
+              }
+            }
+
+            float vignette = uIsWall > 0.5
+              ? smoothstep(0.0, 32.0, vProjWorldPos.z) * (1.0 - smoothstep(420.0, 555.0, vProjWorldPos.z))
+              : 1.0 - smoothstep(240.0, 455.0, length(vProjWorldPos.xy));
+
+            vec3 projRadiance = uLightColor * trans * atten * (0.28 + 0.72 * ndotl)
+              * uLightIntensity * uProjIntensity * vignette * 0.72;
+            totalEmissiveRadiance += projRadiance;
+          }`
+        );
+    };
+
+    mat.customProgramCacheKey = () => (isWall ? "halftone-lit-proj-wall-v1" : "halftone-lit-proj-table-v1");
+    return mat;
+  }
+
+  updateTransmittanceMap(rgbaBytes, meta) {
+    if (rgbaBytes && rgbaBytes.length === 256 * 128 * 4) {
+      this.transTexture.image.data.set(rgbaBytes);
+      this.transTexture.needsUpdate = true;
+    }
+    if (meta) {
+      this.projUniforms.uCylMinZ.value = Number(meta.min_z_mm) || 0.0;
+      this.projUniforms.uCylMaxZ.value = Math.max(10.0, Number(meta.max_z_mm) || 168.0);
+      this.projUniforms.uCylRadius.value = Math.max(4.0, Number(meta.effective_radius_mm) || 45.0);
+      this.projUniforms.uBottomMode.value = Number(meta.bottom_mode) || 0.0;
+      this.projUniforms.uBottomHoleR.value = Number(meta.bottom_hole_radius_mm) || 0.0;
+      this.projUniforms.uCylCompatible.value = meta.is_cylindrical_compatible ? 1.0 : 0.0;
+    }
+  }
+
+  updateProjectionParams({ projEnabled, colorTempK, intensity, lightPosZ, beamSoftnessPct, projIntensityPct }) {
+    if (typeof projEnabled === "boolean") this.projEnabled = projEnabled;
+    if (typeof colorTempK === "number") this.projUniforms.uLightColor.value.copy(kelvinToColor(colorTempK));
+    if (typeof intensity === "number") this.projUniforms.uLightIntensity.value = intensity;
+    if (typeof lightPosZ === "number") this.projUniforms.uLightPos.value.set(0, 0, lightPosZ);
+    if (typeof beamSoftnessPct === "number") {
+      this.projUniforms.uBeamSoftness.value = (Math.min(100, Math.max(0, beamSoftnessPct)) / 100) * 5.5;
+    }
+    if (typeof projIntensityPct === "number") {
+      this.projUniforms.uProjIntensity.value = Math.min(200, Math.max(0, projIntensityPct)) / 100;
+    }
+    this._syncProjectionVisibility();
+  }
+
+  _syncProjectionVisibility() {
+    const active = this.litEnabled && this.projEnabled && this.stageKey !== "studio_grid";
+    this.projUniforms.uProjEnabled.value = active ? 1.0 : 0.0;
+    if (this.projTableMesh) this.projTableMesh.visible = active;
+    if (this.projWallMesh) this.projWallMesh.visible = active;
   }
 
   /** Redraws the radial gradient backdrop with subtle dithering to eliminate 8-bit banding. */
@@ -465,6 +662,7 @@ export class StudioStageController {
     const showShadowFloor = this.tableVisible && this.stageKey !== "studio_grid";
     this.shadowFloorMesh.visible = showShadowFloor;
     this.shadowFloorMat.opacity = this.litEnabled ? 0.52 : lightBg ? 0.24 : 0.44;
+    this._syncProjectionVisibility();
 
     if (this.litEnabled) {
       hemiLight.intensity = 0.10;
