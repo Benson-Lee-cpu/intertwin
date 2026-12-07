@@ -1,0 +1,16 @@
+{
+  "name": "halftone_sculpt_studio",
+  "type": "module",
+  "description": "Dual-color halftone displacement and toolpath sculpting engine for 3D printing",
+  "version": "0.1.0",
+  "files": [
+    "halftone_sculpt_studio_bg.wasm",
+    "halftone_sculpt_studio.js",
+    "halftone_sculpt_studio.d.ts"
+  ],
+  "main": "halftone_sculpt_studio.js",
+  "types": "halftone_sculpt_studio.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
