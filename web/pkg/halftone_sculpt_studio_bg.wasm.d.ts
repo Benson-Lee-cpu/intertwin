@@ -10,6 +10,7 @@ export const studioengine_clear_brush_stamps: (a: number) => void;
 export const studioengine_export_3mf: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const studioengine_export_gcode: (a: number) => [number, number, number, number];
 export const studioengine_export_gcode_with_templates: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+export const studioengine_get_calibration_profile: (a: number) => [number, number, number];
 export const studioengine_get_clay_colors: (a: number) => [number, number];
 export const studioengine_get_clay_indices: (a: number) => [number, number];
 export const studioengine_get_clay_normals: (a: number) => [number, number];
@@ -35,7 +36,9 @@ export const studioengine_load_stl: (a: number, b: number, c: number, d: number,
 export const studioengine_load_vessel: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
 export const studioengine_new: () => number;
 export const studioengine_rebuild_clay_proxy: (a: number) => [number, number, number];
+export const studioengine_reset_calibration_profile: (a: number) => [number, number, number];
 export const studioengine_set_bottom_config: (a: number, b: number, c: number, d: number) => void;
+export const studioengine_set_calibration_profile: (a: number, b: any) => [number, number, number];
 export const studioengine_set_cooling_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const studioengine_set_filament_materials: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
 export const studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];

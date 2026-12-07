@@ -1,0 +1,2 @@
+date,sample_id,preset_or_model,material_a,material_b,layer_height_mm,wall_thickness_mm,speed_preset,toolchange_count,app_est_sec,bambu_studio_sec,actual_x2d_sec,error_pct_vs_actual,lit_wall_match_1to5,swap_seam_quality_1to5,notes
+2026-12-07,X2D-001,Cylindrical_Lampshade_Demo,matte_pla,translucent_petg,0.20,1.20,LampshadeFine,240,10500,10920,11100,-5.4,4,5,範例列：實測比預估多約 10 分鐘，可記錄供後續線性迴歸校準

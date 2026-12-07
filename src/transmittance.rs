@@ -1,4 +1,5 @@
 use crate::bottom_floor::BottomMode;
+use crate::calibration::OpticalCalibration;
 use crate::toolpath_ir::ToolpathIR;
 use crate::types::SliceLayer;
 use serde::{Deserialize, Serialize};
@@ -60,9 +61,7 @@ struct CellSample {
     thickness_mm: f32,
 }
 
-/// Builds a `256 x 128` RGBA cylindrical transmittance map `(theta in [0, 2pi), z in [min_z, max_z])`.
-/// - Open perforations / weave gaps remain pure white (`[255, 255, 255, 255]`).
-/// - Solid wall cells attenuate light exponentially by wall/bead thickness and tint with Color A/B.
+/// Builds a `256 x 128` RGBA cylindrical transmittance map using baseline optical calibration.
 #[allow(clippy::too_many_arguments)]
 pub fn build_transmittance_map(
     active_layers: &[SliceLayer],
@@ -76,6 +75,46 @@ pub fn build_transmittance_map(
     is_external_stl: bool,
     appearance: TransmittanceAppearance,
 ) -> (Vec<u8>, TransmittanceMeta) {
+    build_transmittance_map_with_calibration(
+        active_layers,
+        toolpath_ir,
+        weave_enabled,
+        layer_height_mm,
+        line_width_mm,
+        wall_thickness_mm,
+        bottom_mode,
+        bottom_hole_effective_mm,
+        is_external_stl,
+        appearance,
+        "matte_pla",
+        "matte_pla",
+        &OpticalCalibration::default(),
+    )
+}
+
+/// Builds a `256 x 128` RGBA cylindrical transmittance map `(theta in [0, 2pi), z in [min_z, max_z])`
+/// using an explicit `OpticalCalibration` Beer-Lambert parameter table and per-material multipliers.
+/// - Open perforations / weave gaps remain pure white (`[255, 255, 255, 255]`).
+/// - Solid wall cells attenuate light exponentially by wall/bead thickness and tint with Color A/B.
+#[allow(clippy::too_many_arguments)]
+pub fn build_transmittance_map_with_calibration(
+    active_layers: &[SliceLayer],
+    toolpath_ir: &ToolpathIR,
+    weave_enabled: bool,
+    layer_height_mm: f32,
+    line_width_mm: f32,
+    wall_thickness_mm: f32,
+    bottom_mode: BottomMode,
+    bottom_hole_effective_mm: f32,
+    is_external_stl: bool,
+    appearance: TransmittanceAppearance,
+    material_a: &str,
+    material_b: &str,
+    optical: &OpticalCalibration,
+) -> (Vec<u8>, TransmittanceMeta) {
+    let opt = optical.sanitized();
+    let mat_mult_a = opt.material_multipliers.multiplier_for(material_a);
+    let mat_mult_b = opt.material_multipliers.multiplier_for(material_b);
     let mut min_z = f32::INFINITY;
     let mut max_z = f32::NEG_INFINITY;
     let mut sum_r = 0.0f64;
@@ -205,18 +244,23 @@ pub fn build_transmittance_map(
         if !cell.occupied {
             continue; // Open air / perforation / weave gap -> [255, 255, 255, 255]
         }
-        let (col, trans) = if cell.tool_id == 0 {
-            (appearance.color_a, appearance.trans_a.clamp(0.0, 1.0))
+        let (col, trans, mat_mult) = if cell.tool_id == 0 {
+            (appearance.color_a, appearance.trans_a.clamp(0.0, 1.0), mat_mult_a)
         } else {
-            (appearance.color_b, appearance.trans_b.clamp(0.0, 1.0))
+            (appearance.color_b, appearance.trans_b.clamp(0.0, 1.0), mat_mult_b)
         };
 
-        // Exponential attenuation: thin walls & high translucency transmit warm tinted light;
-        // thick walls & low translucency attenuate strongly.
-        let absorption = (1.05 - trans * 0.85).max(0.15) * 1.35;
-        let atten = (-absorption * cell.thickness_mm).exp().clamp(0.02, 0.94);
+        // Exponential Beer-Lambert attenuation driven by OpticalCalibration:
+        // thin walls & high translucency transmit warm tinted light; thick/opaque walls attenuate strongly.
+        let absorption = (opt.absorption_base - trans * opt.absorption_trans_slope)
+            .max(opt.absorption_min)
+            * opt.absorption_scale
+            * mat_mult;
+        let atten = (-absorption * cell.thickness_mm)
+            .exp()
+            .clamp(opt.min_attenuation, opt.max_attenuation);
 
-        let tint_mix = 0.72;
+        let tint_mix = opt.tint_mix;
         let tr = 1.0 * (1.0 - tint_mix) + col[0].clamp(0.0, 1.0) * tint_mix;
         let tg = 1.0 * (1.0 - tint_mix) + col[1].clamp(0.0, 1.0) * tint_mix;
         let tb = 1.0 * (1.0 - tint_mix) + col[2].clamp(0.0, 1.0) * tint_mix;
@@ -368,5 +412,34 @@ mod tests {
 
         assert!(white_pixels > 0, "perforation gaps should produce pure white pixels");
         assert!(attenuated_pixels > 0, "solid walls should produce attenuated pixels");
+
+        let denser_opt = OpticalCalibration {
+            absorption_scale: 2.4,
+            ..OpticalCalibration::default()
+        };
+        let (rgba_denser, _) = build_transmittance_map_with_calibration(
+            &displaced,
+            &ir,
+            false,
+            0.5,
+            0.4,
+            1.2,
+            BottomMode::LampBasePlate,
+            40.0,
+            false,
+            TransmittanceAppearance::default(),
+            "matte_pla",
+            "matte_pla",
+            &denser_opt,
+        );
+        let sum_luma = |buf: &[u8]| -> u64 {
+            buf.chunks_exact(4)
+                .map(|px| px[0] as u64 + px[1] as u64 + px[2] as u64)
+                .sum()
+        };
+        assert!(
+            sum_luma(&rgba_denser) < sum_luma(&rgba),
+            "higher calibrated absorption_scale must darken solid-wall transmittance"
+        );
     }
 }

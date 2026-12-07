@@ -33,6 +33,10 @@ export class StudioEngine {
      * using user-edited Start / Toolchange / End G-code templates and X2D bounds validation.
      */
     export_gcode_with_templates(start_gcode: string, toolchange_gcode: string, end_gcode: string): string;
+    /**
+     * Returns the active empirical `CalibrationProfile` (time, toolchange, and optical constants).
+     */
+    get_calibration_profile(): any;
     get_clay_colors(): Float32Array;
     get_clay_indices(): Uint32Array;
     get_clay_normals(): Float32Array;
@@ -108,9 +112,18 @@ export class StudioEngine {
      */
     rebuild_clay_proxy(): any;
     /**
+     * Resets the empirical `CalibrationProfile` back to the Bambu Lab X2D baseline.
+     */
+    reset_calibration_profile(): any;
+    /**
      * Configures optional Bottom / Base structure (`0=Open`, `1=SolidFloor`, `2=LampBasePlate`).
      */
     set_bottom_config(mode: number, thickness_mm: number, hole_diameter_mm: number): void;
+    /**
+     * Updates the active empirical `CalibrationProfile` from a partial or full JSON object,
+     * sanitizing every constant and immediately refreshing transmittance map and print telemetry.
+     */
+    set_calibration_profile(profile_js: any): any;
     /**
      * Configures Phase 8.6 Active Cooling (Bambu Lab X2D dual fan P1 + P2, overhang boost,
      * overhang feedrate slowdown, and first-layer adhesion protection).
@@ -118,7 +131,7 @@ export class StudioEngine {
     set_cooling_config(turbo_mode: boolean, part_fan_pct: number, aux_fan_pct: number, overhang_boost: boolean, overhang_threshold_deg: number, overhang_slowdown_pct: number, disable_first_layers: number): void;
     /**
      * Updates filament material keys for T0 (Color A) and T1 (Color B) to compute accurate
-     * density-based gram weights (`matte_pla`, `silk_pla`, `pla_cf`, `pla_wood`, `translucent_petg`, `pa6_cf`).
+     * density-based gram weights and per-material optical absorption multipliers.
      */
     set_filament_materials(material_a: string, material_b: string): any;
     /**
@@ -194,6 +207,7 @@ export interface InitOutput {
     readonly studioengine_export_3mf: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly studioengine_export_gcode: (a: number) => [number, number, number, number];
     readonly studioengine_export_gcode_with_templates: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly studioengine_get_calibration_profile: (a: number) => [number, number, number];
     readonly studioengine_get_clay_colors: (a: number) => [number, number];
     readonly studioengine_get_clay_indices: (a: number) => [number, number];
     readonly studioengine_get_clay_normals: (a: number) => [number, number];
@@ -219,7 +233,9 @@ export interface InitOutput {
     readonly studioengine_load_vessel: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly studioengine_new: () => number;
     readonly studioengine_rebuild_clay_proxy: (a: number) => [number, number, number];
+    readonly studioengine_reset_calibration_profile: (a: number) => [number, number, number];
     readonly studioengine_set_bottom_config: (a: number, b: number, c: number, d: number) => void;
+    readonly studioengine_set_calibration_profile: (a: number, b: any) => [number, number, number];
     readonly studioengine_set_cooling_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly studioengine_set_filament_materials: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];

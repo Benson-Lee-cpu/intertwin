@@ -3,21 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase8_9_b3";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_9_b3";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_9_b3";
+} from "./pkg/halftone_sculpt_studio.js?v=phase8_9_cal1";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_9_cal1";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_9_cal1";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase8_9_b3";
+} from "./studio_stage.js?v=phase8_9_cal1";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase8_9_b3";
+} from "./showcase_export.js?v=phase8_9_cal1";
 import {
   MACRO_FAMILY_META,
   STEP_META,
@@ -25,14 +25,14 @@ import {
   toggleLang,
   t,
   applyStaticTranslations,
-} from "./i18n.js?v=phase8_9_b3";
+} from "./i18n.js?v=phase8_9_cal1";
 import {
   isSfxEnabled,
   toggleSfx,
   playClick,
   playTick,
   playWarn,
-} from "./sfx.js?v=phase8_9_b3";
+} from "./sfx.js?v=phase8_9_cal1";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -3470,7 +3470,7 @@ async function bootstrap() {
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_9_b3",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_9_cal1",
         import.meta.url
       ),
     });

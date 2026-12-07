@@ -1,4 +1,5 @@
 mod bottom_floor;
+mod calibration;
 mod coupon;
 mod error;
 mod export_3mf;
@@ -17,6 +18,7 @@ mod types;
 mod vessel;
 
 use bottom_floor::{generate_bottom_floor, BottomConfig, BottomMode};
+use calibration::CalibrationProfile;
 use coupon::build_calibration_coupon;
 use error::StudioError;
 use export_3mf::export_dual_color_3mf;
@@ -36,14 +38,14 @@ use sculpt::{
 use slicer::{pack_slice_line_segments, slice_mesh_horizontal};
 use solidify::{solidify_for_3mf, solidify_layers};
 use stl::parse_stl;
-use time_estimator::{estimate_print_telemetry, PrintTelemetry};
+use time_estimator::{estimate_print_telemetry_with_calibration, PrintTelemetry};
 use toolpath_ir::{
     build_toolpath_ir, build_toolpath_ir_with_bottom, sweep_ir_to_solid_mesh, ToolpathIR,
     WeaveParams, WeavePattern,
 };
 use transmittance::{
-    build_transmittance_map, TransmittanceAppearance, TransmittanceMeta, TRANS_MAP_HEIGHT,
-    TRANS_MAP_WIDTH,
+    build_transmittance_map_with_calibration, TransmittanceAppearance, TransmittanceMeta,
+    TRANS_MAP_HEIGHT, TRANS_MAP_WIDTH,
 };
 use types::{ClayProxyMesh, EngineInfo, SceneSummary, SliceLayer, SolidMesh, TriangleMesh};
 use vessel::build_vessel_mesh;
@@ -93,6 +95,7 @@ pub struct StudioEngine {
     weave_params: WeaveParams,
     cooling_config: CoolingConfig,
     quality_config: PrintQualityConfig,
+    calibration: CalibrationProfile,
     material_a: String,
     material_b: String,
     print_telemetry: PrintTelemetry,
@@ -141,6 +144,7 @@ impl StudioEngine {
             weave_params: WeaveParams::default(),
             cooling_config: CoolingConfig::default(),
             quality_config: PrintQualityConfig::default(),
+            calibration: CalibrationProfile::x2d_default(),
             material_a: "matte_pla".to_string(),
             material_b: "matte_pla".to_string(),
             print_telemetry: PrintTelemetry::default(),
@@ -426,14 +430,41 @@ impl StudioEngine {
             max_volumetric_speed_mm3_s: max_volumetric_speed_mm3_s.clamp(0.0, 30.0),
             internal_prime_tail_mm: internal_prime_tail_mm.clamp(0.0, 12.0),
             post_swap_slowdown_mm: post_swap_slowdown_mm.clamp(0.0, 15.0),
-            post_swap_speed_mult: 0.6,
+            post_swap_speed_mult: self.calibration.toolchange.post_swap_speed_mult,
         };
         self.recompute_print_telemetry();
         self.get_print_telemetry()
     }
 
+    /// Returns the active empirical `CalibrationProfile` (time, toolchange, and optical constants).
+    pub fn get_calibration_profile(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.calibration)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    /// Updates the active empirical `CalibrationProfile` from a partial or full JSON object,
+    /// sanitizing every constant and immediately refreshing transmittance map and print telemetry.
+    pub fn set_calibration_profile(&mut self, profile_js: JsValue) -> Result<JsValue, JsValue> {
+        let parsed: CalibrationProfile = serde_wasm_bindgen::from_value(profile_js)
+            .map_err(|err| StudioError::Serialization(err.to_string()))?;
+        self.calibration = parsed.sanitized();
+        self.quality_config.post_swap_speed_mult = self.calibration.toolchange.post_swap_speed_mult;
+        self.recompute_transmittance_map();
+        self.recompute_print_telemetry();
+        self.get_calibration_profile()
+    }
+
+    /// Resets the empirical `CalibrationProfile` back to the Bambu Lab X2D baseline.
+    pub fn reset_calibration_profile(&mut self) -> Result<JsValue, JsValue> {
+        self.calibration = CalibrationProfile::x2d_default();
+        self.quality_config.post_swap_speed_mult = self.calibration.toolchange.post_swap_speed_mult;
+        self.recompute_transmittance_map();
+        self.recompute_print_telemetry();
+        self.get_calibration_profile()
+    }
+
     /// Updates filament material keys for T0 (Color A) and T1 (Color B) to compute accurate
-    /// density-based gram weights (`matte_pla`, `silk_pla`, `pla_cf`, `pla_wood`, `translucent_petg`, `pa6_cf`).
+    /// density-based gram weights and per-material optical absorption multipliers.
     pub fn set_filament_materials(
         &mut self,
         material_a: &str,
@@ -441,6 +472,7 @@ impl StudioEngine {
     ) -> Result<JsValue, JsValue> {
         self.material_a = material_a.trim().to_string();
         self.material_b = material_b.trim().to_string();
+        self.recompute_transmittance_map();
         self.recompute_print_telemetry();
         self.get_print_telemetry()
     }
@@ -930,7 +962,7 @@ impl StudioEngine {
 
     fn recompute_transmittance_map(&mut self) {
         let is_stl = self.source_label.starts_with("STL:");
-        let (rgba, meta) = build_transmittance_map(
+        let (rgba, meta) = build_transmittance_map_with_calibration(
             &self.active_layers,
             &self.toolpath_ir,
             self.weave_params.enabled,
@@ -941,6 +973,9 @@ impl StudioEngine {
             self.bottom_hole_effective_mm,
             is_stl,
             self.transmittance_appearance,
+            &self.material_a,
+            &self.material_b,
+            &self.calibration.optical,
         );
         self.transmittance_rgba = rgba;
         self.transmittance_meta = meta;
@@ -959,7 +994,7 @@ impl StudioEngine {
         } else {
             self.imported_gcode_layers
         };
-        self.print_telemetry = estimate_print_telemetry(
+        self.print_telemetry = estimate_print_telemetry_with_calibration(
             &self.toolpath_ir,
             bbox_mm,
             layer_count,
@@ -968,6 +1003,7 @@ impl StudioEngine {
             &self.material_b,
             self.cooling_config,
             self.quality_config,
+            &self.calibration.time,
         );
     }
 
