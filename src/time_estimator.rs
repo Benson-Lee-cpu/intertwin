@@ -31,10 +31,10 @@ pub struct PrintTelemetry {
 /// Maps frontend filament material keys to standard densities (g/cm³).
 pub fn filament_density_g_cm3(material_key: &str) -> f32 {
     match material_key.trim().to_ascii_lowercase().as_str() {
-        "matte_pla" | "silk_pla" | "pla" => 1.24,
+        "pla_basic" | "basic_pla" | "matte_pla" | "silk_pla" | "pla" => 1.24,
         "pla_cf" => 1.22,
         "pla_wood" | "wood_pla" => 1.15,
-        "translucent_petg" | "petg" => 1.27,
+        "petg_translucent" | "translucent_petg" | "petg" => 1.27,
         "pa6_cf" | "pa_cf" => 1.16,
         _ => 1.24,
     }

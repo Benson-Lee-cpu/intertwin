@@ -361,6 +361,7 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
     let total_rings: usize = chains.iter().map(Vec::len).sum();
     let mut positions = Vec::with_capacity(total_rings * CAPSULE_VERTS * 3);
     let mut normals = Vec::with_capacity(total_rings * CAPSULE_VERTS * 3);
+    let mut optical_thickness = Vec::with_capacity(total_rings * CAPSULE_VERTS);
     let mut indices = Vec::with_capacity(total_rings * CAPSULE_VERTS * 6);
 
     // Smooth capsule normals in (Right_outward, Up) plane (CCW order).
@@ -422,6 +423,13 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
                 (flat_w, -hh),
             ];
 
+            // Effective optical thickness of swept weave/extrusion bead: thicker at high-flow crests
+            let r_xy = p.x.hypot(p.y).max(1e-5);
+            let rx = p.x / r_xy;
+            let ry = p.y / r_xy;
+            let cos_az = (right.x * rx + right.y * ry).abs().max(0.35);
+            let d_eff = (width.max(0.25) / cos_az).clamp(0.28, 10.0);
+
             for k in 0..CAPSULE_VERTS {
                 let (dr, du) = offsets[k];
                 positions.extend_from_slice(&[
@@ -438,6 +446,7 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
                 )
                 .normalize();
                 normals.extend_from_slice(&[nvec.x, nvec.y, nvec.z]);
+                optical_thickness.push(d_eff);
             }
         }
 
@@ -480,6 +489,7 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
         positions,
         normals,
         indices,
+        optical_thickness,
     }
 }
 

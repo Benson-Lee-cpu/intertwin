@@ -64,6 +64,7 @@ pub fn build_calibration_coupon(
                     nx,
                     ny,
                     width_mm: nozzle_mm,
+                    extra_depth_mm: (r - radius).max(0.0),
                 }
             })
             .collect();

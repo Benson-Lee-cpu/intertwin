@@ -45,6 +45,11 @@ export class StudioEngine {
      */
     get_clay_positions(): Float32Array;
     /**
+     * Returns the unified PBR + Beer-Lambert optical profile for any filament key
+     * (`pla_basic`, `petg_translucent`, `matte_pla`, `silk_pla`, `pla_wood`, `pla_cf`, `pa6_cf`).
+     */
+    get_filament_optical_profile(material_key: string): any;
+    /**
      * Returns the active grayscale texture dimensions `[width, height]`.
      */
     get_image_dims(): Uint32Array;
@@ -71,6 +76,8 @@ export class StudioEngine {
     get_solid_indices_b(): Uint32Array;
     get_solid_normals_a(): Float32Array;
     get_solid_normals_b(): Float32Array;
+    get_solid_optical_thickness_a(): Float32Array;
+    get_solid_optical_thickness_b(): Float32Array;
     /**
      * Solidified Color A (odd layers / T0) geometry buffers.
      */
@@ -212,6 +219,7 @@ export interface InitOutput {
     readonly studioengine_get_clay_indices: (a: number) => [number, number];
     readonly studioengine_get_clay_normals: (a: number) => [number, number];
     readonly studioengine_get_clay_positions: (a: number) => [number, number];
+    readonly studioengine_get_filament_optical_profile: (a: number, b: number, c: number) => [number, number, number];
     readonly studioengine_get_image_dims: (a: number) => [number, number];
     readonly studioengine_get_image_luma: (a: number) => [number, number];
     readonly studioengine_get_mesh_normals: (a: number) => [number, number];
@@ -223,6 +231,8 @@ export interface InitOutput {
     readonly studioengine_get_solid_indices_b: (a: number) => [number, number];
     readonly studioengine_get_solid_normals_a: (a: number) => [number, number];
     readonly studioengine_get_solid_normals_b: (a: number) => [number, number];
+    readonly studioengine_get_solid_optical_thickness_a: (a: number) => [number, number];
+    readonly studioengine_get_solid_optical_thickness_b: (a: number) => [number, number];
     readonly studioengine_get_solid_positions_a: (a: number) => [number, number];
     readonly studioengine_get_solid_positions_b: (a: number) => [number, number];
     readonly studioengine_get_transmittance_map: (a: number) => [number, number];

@@ -44,8 +44,8 @@ use toolpath_ir::{
     WeaveParams, WeavePattern,
 };
 use transmittance::{
-    build_transmittance_map_with_calibration, TransmittanceAppearance, TransmittanceMeta,
-    TRANS_MAP_HEIGHT, TRANS_MAP_WIDTH,
+    build_transmittance_map_with_calibration, FilamentOpticalProfile, TransmittanceAppearance,
+    TransmittanceMeta, TRANS_MAP_HEIGHT, TRANS_MAP_WIDTH,
 };
 use types::{ClayProxyMesh, EngineInfo, SceneSummary, SliceLayer, SolidMesh, TriangleMesh};
 use vessel::build_vessel_mesh;
@@ -145,8 +145,8 @@ impl StudioEngine {
             cooling_config: CoolingConfig::default(),
             quality_config: PrintQualityConfig::default(),
             calibration: CalibrationProfile::x2d_default(),
-            material_a: "matte_pla".to_string(),
-            material_b: "matte_pla".to_string(),
+            material_a: "pla_basic".to_string(),
+            material_b: "pla_basic".to_string(),
             print_telemetry: PrintTelemetry::default(),
             brush_stamps: Vec::new(),
             base_layers: Vec::new(),
@@ -516,6 +516,14 @@ impl StudioEngine {
     /// `bottom_mode`, `bottom_hole_radius_mm`, `is_cylindrical_compatible`).
     pub fn get_transmittance_meta(&self) -> Result<JsValue, JsValue> {
         serde_wasm_bindgen::to_value(&self.transmittance_meta)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    /// Returns the unified PBR + Beer-Lambert optical profile for any filament key
+    /// (`pla_basic`, `petg_translucent`, `matte_pla`, `silk_pla`, `pla_wood`, `pla_cf`, `pa6_cf`).
+    pub fn get_filament_optical_profile(&self, material_key: &str) -> Result<JsValue, JsValue> {
+        let profile = FilamentOpticalProfile::from_material_key(material_key);
+        serde_wasm_bindgen::to_value(&profile)
             .map_err(|err| StudioError::Serialization(err.to_string()).into())
     }
 
@@ -922,6 +930,9 @@ impl StudioEngine {
     pub fn get_solid_indices_a(&self) -> Vec<u32> {
         self.solid_a.indices.clone()
     }
+    pub fn get_solid_optical_thickness_a(&self) -> Vec<f32> {
+        self.solid_a.optical_thickness.clone()
+    }
 
     /// Solidified Color B (even layers / T1) geometry buffers.
     pub fn get_solid_positions_b(&self) -> Vec<f32> {
@@ -932,6 +943,9 @@ impl StudioEngine {
     }
     pub fn get_solid_indices_b(&self) -> Vec<u32> {
         self.solid_b.indices.clone()
+    }
+    pub fn get_solid_optical_thickness_b(&self) -> Vec<f32> {
+        self.solid_b.optical_thickness.clone()
     }
 
     fn clear_derived(&mut self) {
@@ -969,6 +983,8 @@ impl StudioEngine {
             self.layer_height_mm,
             self.line_width_mm,
             self.wall_thickness_mm,
+            self.bottom_config.thickness_mm,
+            self.perforation_params.enabled,
             self.bottom_config.mode,
             self.bottom_hole_effective_mm,
             is_stl,

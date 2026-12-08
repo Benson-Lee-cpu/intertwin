@@ -647,6 +647,10 @@ pub fn apply_halftone_displacement(
                     };
 
                     let disp = sign * centered * params.step_depth_mm + micro;
+                    // Mural halftone relief thickness: darker image regions (`1.0 - lum`) & outward
+                    // step-depth overhangs thicken the effective optical barrier.
+                    let relief_thick =
+                        (1.0 - lum) * params.step_depth_mm * 1.45 + disp.abs() * 0.65;
                     displaced_pts.push(SlicePoint {
                         x: pt.x + pt.nx * disp,
                         y: pt.y + pt.ny * disp,
@@ -654,6 +658,7 @@ pub fn apply_halftone_displacement(
                         nx: pt.nx,
                         ny: pt.ny,
                         width_mm: pt.width_mm,
+                        extra_depth_mm: (pt.extra_depth_mm + relief_thick).clamp(-0.65, 10.0),
                     });
                     keep_flags.push(lum >= params.perforation.cutout_threshold);
                 }

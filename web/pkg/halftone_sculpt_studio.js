@@ -190,6 +190,21 @@ export class StudioEngine {
         return v1;
     }
     /**
+     * Returns the unified PBR + Beer-Lambert optical profile for any filament key
+     * (`pla_basic`, `petg_translucent`, `matte_pla`, `silk_pla`, `pla_wood`, `pla_cf`, `pa6_cf`).
+     * @param {string} material_key
+     * @returns {any}
+     */
+    get_filament_optical_profile(material_key) {
+        const ptr0 = passStringToWasm0(material_key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.studioengine_get_filament_optical_profile(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
      * Returns the active grayscale texture dimensions `[width, height]`.
      * @returns {Uint32Array}
      */
@@ -291,6 +306,24 @@ export class StudioEngine {
      */
     get_solid_normals_b() {
         const ret = wasm.studioengine_get_solid_normals_b(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_solid_optical_thickness_a() {
+        const ret = wasm.studioengine_get_solid_optical_thickness_a(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_solid_optical_thickness_b() {
+        const ret = wasm.studioengine_get_solid_optical_thickness_b(this.__wbg_ptr);
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;

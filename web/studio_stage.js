@@ -1,7 +1,41 @@
 import * as THREE from "three";
-import { kelvinToColor } from "./lit_mode.js?v=phase8_9_cal1";
+import { kelvinToColor } from "./lit_mode.js?v=phase8_9_lit2";
 
 export const FILAMENT_FINISHES = {
+  pla_basic: {
+    label: "PLA Basic",
+    roughness: 0.42,
+    metalness: 0.0,
+    clearcoat: 0.15,
+    clearcoatRoughness: 0.46,
+    sheen: 0.28,
+    sheenRoughness: 0.68,
+    ior: 1.47,
+    reflectivity: 0.42,
+    opacity: 1.0,
+    transparent: false,
+    sigmaA: 0.92,
+    scatter: 0.82,
+    colorBleed: 0.64,
+    layerSpecular: 0.16,
+  },
+  petg_translucent: {
+    label: "PETG Translucent",
+    roughness: 0.14,
+    metalness: 0.02,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+    sheen: 0.36,
+    sheenRoughness: 0.18,
+    ior: 1.54,
+    reflectivity: 0.92,
+    opacity: 0.88,
+    transparent: true,
+    sigmaA: 0.30,
+    scatter: 0.16,
+    colorBleed: 0.94,
+    layerSpecular: 0.88,
+  },
   matte_pla: {
     label: "Matte PLA",
     roughness: 0.82,
@@ -14,6 +48,10 @@ export const FILAMENT_FINISHES = {
     reflectivity: 0.25,
     opacity: 1.0,
     transparent: false,
+    sigmaA: 1.15,
+    scatter: 0.90,
+    colorBleed: 0.56,
+    layerSpecular: 0.08,
   },
   silk_pla: {
     label: "Silk PLA",
@@ -27,6 +65,10 @@ export const FILAMENT_FINISHES = {
     reflectivity: 0.85,
     opacity: 1.0,
     transparent: false,
+    sigmaA: 1.04,
+    scatter: 0.62,
+    colorBleed: 0.72,
+    layerSpecular: 0.64,
   },
   pla_cf: {
     label: "PLA-CF",
@@ -40,6 +82,10 @@ export const FILAMENT_FINISHES = {
     reflectivity: 0.35,
     opacity: 1.0,
     transparent: false,
+    sigmaA: 2.35,
+    scatter: 0.50,
+    colorBleed: 0.34,
+    layerSpecular: 0.12,
   },
   pla_wood: {
     label: "PLA Wood",
@@ -53,19 +99,27 @@ export const FILAMENT_FINISHES = {
     reflectivity: 0.18,
     opacity: 1.0,
     transparent: false,
+    sigmaA: 1.55,
+    scatter: 0.94,
+    colorBleed: 0.52,
+    layerSpecular: 0.05,
   },
   translucent_petg: {
-    label: "Translucent PETG",
-    roughness: 0.12,
+    label: "PETG Translucent",
+    roughness: 0.14,
     metalness: 0.02,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.08,
-    sheen: 0.40,
-    sheenRoughness: 0.20,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+    sheen: 0.36,
+    sheenRoughness: 0.18,
     ior: 1.54,
     reflectivity: 0.92,
-    opacity: 0.90,
+    opacity: 0.88,
     transparent: true,
+    sigmaA: 0.30,
+    scatter: 0.16,
+    colorBleed: 0.94,
+    layerSpecular: 0.88,
   },
   pa6_cf: {
     label: "PA6-CF",
@@ -79,6 +133,10 @@ export const FILAMENT_FINISHES = {
     reflectivity: 0.38,
     opacity: 1.0,
     transparent: false,
+    sigmaA: 2.45,
+    scatter: 0.45,
+    colorBleed: 0.30,
+    layerSpecular: 0.14,
   },
 };
 
@@ -149,8 +207,8 @@ export const STAGE_PRESETS = {
   },
 };
 
-export function applyFilamentFinish(material, finishKey) {
-  const preset = FILAMENT_FINISHES[finishKey] || FILAMENT_FINISHES.matte_pla;
+export function applyFilamentFinish(material, finishKey, litUniforms = null) {
+  const preset = FILAMENT_FINISHES[finishKey] || FILAMENT_FINISHES.pla_basic;
   const transparentChanged = material.transparent !== preset.transparent;
   material.roughness = preset.roughness;
   material.metalness = preset.metalness;
@@ -163,6 +221,12 @@ export function applyFilamentFinish(material, finishKey) {
   material.opacity = preset.opacity;
   material.transparent = preset.transparent;
   material.depthWrite = true;
+  if (litUniforms) {
+    litUniforms.uSigmaA.value = preset.sigmaA;
+    litUniforms.uScatter.value = preset.scatter;
+    litUniforms.uColorBleed.value = preset.colorBleed;
+    litUniforms.uLayerSpecular.value = preset.layerSpecular;
+  }
   if (transparentChanged) {
     material.needsUpdate = true;
   }
@@ -198,8 +262,8 @@ function perceptualLuminance([r, g, b]) {
 
 /**
  * Infinite Radial-Gradient Cyclorama Stage Controller.
- * Renders a band-free dithered radial gradient backdrop (live-editable via color picker)
- * paired with a completely seamless `ShadowMaterial` contact-shadow floor.
+ * Renders a band-free dithered radial gradient backdrop (dynamically coupled to bulb × `avg_transmitted_rgb`
+ * in Lit Mode) paired with a seamless `ShadowMaterial` floor and dual-LOD cylindrical transmittance projector.
  */
 export class StudioStageController {
   constructor({ scene, renderer, controls, studioLights, getBuildHelpers }) {
@@ -219,6 +283,14 @@ export class StudioStageController {
     this.isOutOfBounds = false;
     this.shadowRes = 1024;
     this._lastDrawnBgKey = "";
+
+    // Dynamic ambient optical coupling state (updated from Rust TransmittanceMeta)
+    this.avgTransmittedRgb = [0.55, 0.50, 0.45];
+    this.effectiveScatter = 0.82;
+    this.openAreaRatio = 0.0;
+    this.bottomTransmittedRgb = [0.0, 0.0, 0.0];
+    this.bulbColorTempK = 2700;
+    this.bulbIntensity = 1.8;
 
     // Configure soft contact shadow mapping on keyLight
     const { keyLight } = this.studioLights;
@@ -278,6 +350,9 @@ export class StudioStageController {
       uLightIntensity: { value: 1.8 },
       uProjIntensity: { value: 1.0 },
       uBeamSoftness: { value: 1.925 },
+      uMaterialScatterLod: { value: 1.8 },
+      uAvgTransmittedRgb: { value: new THREE.Vector3(0.55, 0.50, 0.45) },
+      uBottomTransRgb: { value: new THREE.Vector3(0.0, 0.0, 0.0) },
       uCylMinZ: { value: 0.0 },
       uCylMaxZ: { value: 168.0 },
       uCylRadius: { value: 45.0 },
@@ -317,10 +392,10 @@ export class StudioStageController {
       depthWrite: false,
       side: isWall ? THREE.BackSide : THREE.FrontSide,
     });
-    const isWallUniform = { value: isWall ? 1.0 : 0.0 };
 
     mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, shared, { uIsWall: isWallUniform });
+      Object.assign(shader.uniforms, shared);
+      shader.uniforms.uIsWall = { value: isWall ? 1.0 : 0.0 };
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -347,6 +422,9 @@ export class StudioStageController {
           uniform float uLightIntensity;
           uniform float uProjIntensity;
           uniform float uBeamSoftness;
+          uniform float uMaterialScatterLod;
+          uniform vec3 uAvgTransmittedRgb;
+          uniform vec3 uBottomTransRgb;
           uniform float uCylMinZ;
           uniform float uCylMaxZ;
           uniform float uCylRadius;
@@ -360,17 +438,24 @@ export class StudioStageController {
         .replace(
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
-          if (uProjEnabled > 0.5 && uProjIntensity > 0.001) {
-            vec3 toSurf = vProjWorldPos - uLightPos;
-            float dist = length(toSurf);
-            vec3 dir = toSurf / max(dist, 0.001);
-            vec3 nWorld = normalize(vProjWorldNormal) * (uIsWall > 0.5 ? -1.0 : 1.0);
-            float ndotl = clamp(dot(nWorld, -dir), 0.0, 1.0);
-            float atten = 1.0 / (1.0 + 0.000016 * dist * dist);
+          if (uProjEnabled > 0.5) {
+            vec3 ray = vProjWorldPos - uLightPos;
+            float dist = max(length(ray), 1.0);
+            vec3 dir = ray / dist;
+
+            vec3 surfN = normalize(vProjWorldNormal);
+            if (uIsWall > 0.5) {
+              surfN = -surfN;
+            }
+            float ndotl = clamp(dot(surfN, -dir), 0.0, 1.0);
+            float atten = 1.0 / (1.0 + 0.000038 * dist * dist);
 
             vec3 trans = vec3(0.0);
+            vec3 ambientBounce = vec3(0.0);
+
             if (uCylCompatible < 0.5) {
-              trans = vec3(0.32);
+              // Non-cylindrical STL fallback: diffuse halo tinted by avg_transmitted_rgb
+              trans = mix(vec3(0.45), uAvgTransmittedRgb, 0.80);
             } else {
               float rXY = length(dir.xy);
               bool hitBottom = false;
@@ -380,12 +465,15 @@ export class StudioStageController {
                 if (tBot > 0.0 && rBotHit <= uCylRadius) {
                   hitBottom = true;
                   if (uBottomMode < 0.5) {
+                    // Open bottom: direct crisp downward light ring
                     trans = vec3(1.0);
                   } else if (uBottomMode < 1.5) {
-                    trans = vec3(0.0);
+                    // Solid floor: attenuated & tinted by Color A floor material (glows for PETG, dark for PLA)
+                    trans = uBottomTransRgb * 0.72;
                   } else {
-                    float holeMask = 1.0 - smoothstep(max(0.5, uBottomHoleR - 2.0), uBottomHoleR + 1.5, rBotHit);
-                    trans = vec3(holeMask);
+                    // Lamp base plate: bright center E27/cord opening + material-filtered outer annulus
+                    float holeMask = 1.0 - smoothstep(max(0.5, uBottomHoleR - 2.0), uBottomHoleR + 1.8, rBotHit);
+                    trans = mix(uBottomTransRgb * 0.72, vec3(1.0), holeMask);
                   }
                 }
               }
@@ -394,31 +482,53 @@ export class StudioStageController {
                 float tCyl = uCylRadius / max(rXY, 0.0001);
                 float zHit = uLightPos.z + dir.z * tCyl;
                 if (zHit > uCylMaxZ) {
-                  float topSoft = smoothstep(uCylMaxZ, uCylMaxZ + 8.0, zHit);
-                  trans = vec3(mix(0.55, 0.92, topSoft));
+                  // Upward open-top chimney cone: pure bulb beam mixed with slight inner-wall color reflection
+                  float topSoft = smoothstep(uCylMaxZ, uCylMaxZ + 12.0, zHit);
+                  vec3 innerTint = mix(uAvgTransmittedRgb + vec3(0.18), vec3(1.0), topSoft);
+                  trans = innerTint * mix(0.48, 0.96, topSoft);
                 } else if (zHit < uCylMinZ) {
-                  trans = uBottomMode < 0.5 ? vec3(0.65) : vec3(0.0);
+                  trans = uBottomMode < 0.5 ? vec3(0.72) : uBottomTransRgb * 0.35;
                 } else {
                   float theta = mod(atan(dir.y, dir.x), 6.2831853);
                   float u = theta / 6.2831853;
                   float v = clamp((zHit - uCylMinZ) / max(uCylMaxZ - uCylMinZ, 1.0), 0.0, 1.0);
-                  trans = textureLod(uTransMap, vec2(u, v), uBeamSoftness).rgb;
+
+                  // Dual-LOD optical bifurcation:
+                  // - Sharp sample detects weave / Kumiko open gaps (alpha == 0 -> gapMask = 1) so bulb
+                  //   pinholes stay crisp and uncolored, while filament strands cast tinted halos around them.
+                  // - Blurred sample adds uMaterialScatterLod (low for PETG Translucent -> crisp caustic ribs,
+                  //   high for PLA Basic -> soft creamy diffused glow) on top of user uBeamSoftness.
+                  float sharpLod = min(1.35, uBeamSoftness * 0.28);
+                  float diffuseLod = clamp(uBeamSoftness * 0.76 + uMaterialScatterLod, 0.0, 6.2);
+                  vec4 sharpSample = textureLod(uTransMap, vec2(u, v), sharpLod);
+                  vec4 softSample = textureLod(uTransMap, vec2(u, v), diffuseLod);
+
+                  float openGapMask = 1.0 - sharpSample.a;
+                  vec3 wallHalo = softSample.rgb;
+                  vec3 gapHighlight = vec3(1.0) * openGapMask * 1.18;
+                  trans = mix(wallHalo, max(wallHalo * 0.85, vec3(1.0)), openGapMask) + gapHighlight * 0.22;
                 }
               }
+
+              // Coupled secondary table & wall ambient bounce driven by avg_transmitted_rgb
+              float ambientFalloff = uIsWall > 0.5
+                ? (1.0 - smoothstep(40.0, 440.0, abs(vProjWorldPos.z - uLightPos.z))) * 0.16
+                : (1.0 - smoothstep(35.0, 360.0, length(vProjWorldPos.xy))) * 0.22;
+              ambientBounce = uAvgTransmittedRgb * ambientFalloff;
             }
 
             float vignette = uIsWall > 0.5
               ? smoothstep(0.0, 32.0, vProjWorldPos.z) * (1.0 - smoothstep(420.0, 555.0, vProjWorldPos.z))
               : 1.0 - smoothstep(240.0, 455.0, length(vProjWorldPos.xy));
 
-            vec3 projRadiance = uLightColor * trans * atten * (0.28 + 0.72 * ndotl)
-              * uLightIntensity * uProjIntensity * vignette * 0.72;
+            vec3 projRadiance = uLightColor * (trans * (0.28 + 0.72 * ndotl) * atten + ambientBounce)
+              * uLightIntensity * uProjIntensity * vignette * 0.74;
             totalEmissiveRadiance += projRadiance;
           }`
         );
     };
 
-    mat.customProgramCacheKey = () => (isWall ? "halftone-lit-proj-wall-v1" : "halftone-lit-proj-table-v1");
+    mat.customProgramCacheKey = () => (isWall ? "halftone-lit-proj-wall-v2" : "halftone-lit-proj-table-v2");
     return mat;
   }
 
@@ -434,21 +544,51 @@ export class StudioStageController {
       this.projUniforms.uBottomMode.value = Number(meta.bottom_mode) || 0.0;
       this.projUniforms.uBottomHoleR.value = Number(meta.bottom_hole_radius_mm) || 0.0;
       this.projUniforms.uCylCompatible.value = meta.is_cylindrical_compatible ? 1.0 : 0.0;
+
+      if (Array.isArray(meta.avg_transmitted_rgb) && meta.avg_transmitted_rgb.length === 3) {
+        this.avgTransmittedRgb = meta.avg_transmitted_rgb.map((v) => Math.min(1, Math.max(0, Number(v) || 0)));
+        this.projUniforms.uAvgTransmittedRgb.value.set(...this.avgTransmittedRgb);
+      }
+      if (Array.isArray(meta.bottom_transmitted_rgb) && meta.bottom_transmitted_rgb.length === 3) {
+        this.bottomTransmittedRgb = meta.bottom_transmitted_rgb.map((v) => Math.min(1, Math.max(0, Number(v) || 0)));
+        this.projUniforms.uBottomTransRgb.value.set(...this.bottomTransmittedRgb);
+      }
+      if (typeof meta.effective_scatter === "number") {
+        this.effectiveScatter = Math.min(1, Math.max(0, meta.effective_scatter));
+        // PETG Translucent (scatter ~0.16) adds only ~0.42 LOD -> crisp refraction patterns;
+        // PLA Basic (scatter ~0.82) adds ~2.13 LOD -> soft creamy diffused glow.
+        this.projUniforms.uMaterialScatterLod.value = this.effectiveScatter * 2.6;
+      }
+      if (typeof meta.open_area_ratio === "number") {
+        this.openAreaRatio = Math.min(1, Math.max(0, meta.open_area_ratio));
+      }
+      if (this.litEnabled) {
+        this.apply();
+      }
     }
   }
 
   updateProjectionParams({ projEnabled, colorTempK, intensity, lightPosZ, beamSoftnessPct, projIntensityPct }) {
     if (typeof projEnabled === "boolean") this.projEnabled = projEnabled;
-    if (typeof colorTempK === "number") this.projUniforms.uLightColor.value.copy(kelvinToColor(colorTempK));
-    if (typeof intensity === "number") this.projUniforms.uLightIntensity.value = intensity;
+    if (typeof colorTempK === "number") {
+      this.bulbColorTempK = colorTempK;
+      this.projUniforms.uLightColor.value.copy(kelvinToColor(colorTempK));
+    }
+    if (typeof intensity === "number") {
+      this.bulbIntensity = intensity;
+      this.projUniforms.uLightIntensity.value = intensity;
+    }
     if (typeof lightPosZ === "number") this.projUniforms.uLightPos.value.set(0, 0, lightPosZ);
     if (typeof beamSoftnessPct === "number") {
-      this.projUniforms.uBeamSoftness.value = (Math.min(100, Math.max(0, beamSoftnessPct)) / 100) * 5.5;
+      this.projUniforms.uBeamSoftness.value = (Math.min(100, Math.max(0, beamSoftnessPct)) / 100) * 5.0;
     }
     if (typeof projIntensityPct === "number") {
       this.projUniforms.uProjIntensity.value = Math.min(200, Math.max(0, projIntensityPct)) / 100;
     }
     this._syncProjectionVisibility();
+    if (this.litEnabled) {
+      this.apply();
+    }
   }
 
   _syncProjectionVisibility() {
@@ -458,9 +598,14 @@ export class StudioStageController {
     if (this.projWallMesh) this.projWallMesh.visible = active;
   }
 
-  /** Redraws the radial gradient backdrop with subtle dithering to eliminate 8-bit banding. */
+  /** Redraws the radial gradient backdrop with dynamic `bulbColor × avg_transmitted_rgb` room glow in Lit Mode. */
   redrawRadialBackdrop(baseHex, litDark) {
-    const key = `${baseHex}|${litDark ? 1 : 0}`;
+    const bulb = kelvinToColor(this.bulbColorTempK);
+    const [tr, tg, tb] = this.avgTransmittedRgb;
+    const tintKey = litDark
+      ? `${Math.round(bulb.r * tr * 255)},${Math.round(bulb.g * tg * 255)},${Math.round(bulb.b * tb * 255)},${this.bulbIntensity.toFixed(1)}`
+      : "unlit";
+    const key = `${baseHex}|${litDark ? 1 : 0}|${tintKey}`;
     if (key === this._lastDrawnBgKey) return;
     this._lastDrawnBgKey = key;
 
@@ -468,22 +613,47 @@ export class StudioStageController {
     const h = this.bgCanvas.height;
     const ctx = this.bgCtx;
 
-    const rgb = litDark ? [18, 20, 26] : parseHexRgb(baseHex);
-    const lum = perceptualLuminance(rgb);
+    let cr, cg, cb, mr, mg, mb, er, eg, eb;
 
-    // Derive luminous studio center glow + smooth deeper corner vignette
-    const centerLift = litDark ? 16 : lum < 0.45 ? 28 : 14;
-    const edgeScale = litDark ? 0.35 : lum < 0.45 ? 0.52 : 0.84;
+    if (litDark) {
+      // Dynamic ambient room glow coupled to filament colors, translucency & open weave ratio:
+      // Bright colored PETG Translucent bathes the backdrop center in vibrant transmitted hue;
+      // Dark opaque PLA Basic without weave keeps the surrounding room dark and intimate.
+      const intGain = Math.min(1.8, Math.max(0.25, this.bulbIntensity / 1.8));
+      const glowR = bulb.r * tr * intGain;
+      const glowG = bulb.g * tg * intGain;
+      const glowB = bulb.b * tb * intGain;
 
-    const cr = clampByte(rgb[0] + centerLift);
-    const cg = clampByte(rgb[1] + centerLift);
-    const cb = clampByte(rgb[2] + centerLift);
+      cr = clampByte(14 + glowR * 54);
+      cg = clampByte(16 + glowG * 54);
+      cb = clampByte(22 + glowB * 54);
 
-    const er = clampByte(rgb[0] * edgeScale);
-    const eg = clampByte(rgb[1] * edgeScale);
-    const eb = clampByte(rgb[2] * edgeScale);
+      mr = clampByte(11 + glowR * 24);
+      mg = clampByte(13 + glowG * 24);
+      mb = clampByte(18 + glowB * 24);
 
-    // Subtle upward-shifted center (47% height) frames the tall vessel like a real studio sweep
+      er = clampByte(6 + glowR * 7);
+      eg = clampByte(7 + glowG * 7);
+      eb = clampByte(10 + glowB * 7);
+    } else {
+      const rgb = parseHexRgb(baseHex);
+      const lum = perceptualLuminance(rgb);
+      const centerLift = lum < 0.45 ? 28 : 14;
+      const edgeScale = lum < 0.45 ? 0.52 : 0.84;
+
+      cr = clampByte(rgb[0] + centerLift);
+      cg = clampByte(rgb[1] + centerLift);
+      cb = clampByte(rgb[2] + centerLift);
+
+      mr = rgb[0];
+      mg = rgb[1];
+      mb = rgb[2];
+
+      er = clampByte(rgb[0] * edgeScale);
+      eg = clampByte(rgb[1] * edgeScale);
+      eb = clampByte(rgb[2] * edgeScale);
+    }
+
     const grad = ctx.createRadialGradient(
       w * 0.5,
       h * 0.47,
@@ -493,7 +663,7 @@ export class StudioStageController {
       w * 0.68
     );
     grad.addColorStop(0.0, `rgb(${cr}, ${cg}, ${cb})`);
-    grad.addColorStop(0.52, `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`);
+    grad.addColorStop(0.52, `rgb(${mr}, ${mg}, ${mb})`);
     grad.addColorStop(1.0, `rgb(${er}, ${eg}, ${eb})`);
 
     ctx.fillStyle = grad;
@@ -601,7 +771,6 @@ export class StudioStageController {
     if (!this.controls) return;
     const lockFloor =
       this.tableVisible && this.stageKey !== "studio_grid" && !this.brushModeActive;
-    // Allow full 360° horizontal orbit; only keep camera above floor when contact shadow is active.
     this.controls.minAzimuthAngle = -Infinity;
     this.controls.maxAzimuthAngle = Infinity;
     this.controls.minDistance = 40;
@@ -647,12 +816,42 @@ export class StudioStageController {
       dayFactor = Math.max(0.45, 0.65 - k * 0.20);
     }
 
-    keyLight.color.copy(kelvinToColor(sunKelvin));
-    hemiLight.color.setHex(lightBg ? 0xffffff : preset.hemiSky);
-    hemiLight.groundColor.setHex(lightBg ? 0xd0cbc2 : preset.hemiGround);
-    fillLight.color.setHex(lightBg ? 0xf2eee6 : preset.fillColor);
-    rimLight.color.setHex(preset.rimColor);
-    this.renderer.toneMappingExposure = lightBg ? 1.02 : preset.exposure;
+    if (this.litEnabled) {
+      // Couple ambient hemisphere & bounce fill lights to bulb color × avg_transmitted_rgb!
+      const bulb = kelvinToColor(this.bulbColorTempK);
+      const [tr, tg, tb] = this.avgTransmittedRgb;
+      const avgLum = 0.2126 * tr + 0.7152 * tg + 0.0722 * tb;
+      const ambientTint = new THREE.Color(
+        0.16 + 0.84 * bulb.r * tr,
+        0.16 + 0.84 * bulb.g * tg,
+        0.18 + 0.82 * bulb.b * tb
+      );
+      const bounceGain = Math.min(2.0, (0.35 + 1.15 * avgLum + 0.30 * this.openAreaRatio) * (this.bulbIntensity / 1.8));
+
+      hemiLight.color.copy(ambientTint);
+      hemiLight.groundColor.copy(ambientTint).multiplyScalar(0.55);
+      fillLight.color.copy(ambientTint);
+      keyLight.color.copy(kelvinToColor(4800));
+      rimLight.color.copy(ambientTint).lerp(new THREE.Color(0xffffff), 0.45);
+
+      hemiLight.intensity = 0.07 + 0.18 * bounceGain;
+      fillLight.intensity = 0.05 + 0.14 * bounceGain;
+      keyLight.intensity = 0.11;
+      rimLight.intensity = 0.16 + 0.16 * bounceGain;
+      this.renderer.toneMappingExposure = 1.08;
+    } else {
+      keyLight.color.copy(kelvinToColor(sunKelvin));
+      hemiLight.color.setHex(lightBg ? 0xffffff : preset.hemiSky);
+      hemiLight.groundColor.setHex(lightBg ? 0xd0cbc2 : preset.hemiGround);
+      fillLight.color.setHex(lightBg ? 0xf2eee6 : preset.fillColor);
+      rimLight.color.setHex(preset.rimColor);
+      this.renderer.toneMappingExposure = lightBg ? 1.02 : preset.exposure;
+
+      hemiLight.intensity = (lightBg ? 0.80 : preset.hemiInt) * (0.68 + 0.32 * dayFactor);
+      keyLight.intensity = preset.keyInt * dayFactor;
+      fillLight.intensity = preset.fillInt * (0.65 + 0.35 * dayFactor);
+      rimLight.intensity = preset.rimInt;
+    }
 
     // Update seamless radial-gradient background texture
     this.redrawRadialBackdrop(this.backdropHex, this.litEnabled);
@@ -661,23 +860,9 @@ export class StudioStageController {
     // Seamless transparent shadow-catcher floor (zero hard box edges)
     const showShadowFloor = this.tableVisible && this.stageKey !== "studio_grid";
     this.shadowFloorMesh.visible = showShadowFloor;
-    this.shadowFloorMat.opacity = this.litEnabled ? 0.52 : lightBg ? 0.24 : 0.44;
+    this.shadowFloorMat.opacity = this.litEnabled ? 0.50 : lightBg ? 0.24 : 0.44;
     this._syncProjectionVisibility();
 
-    if (this.litEnabled) {
-      hemiLight.intensity = 0.10;
-      keyLight.intensity = 0.16;
-      fillLight.intensity = 0.08;
-      rimLight.intensity = 0.28;
-    } else {
-      hemiLight.intensity = (lightBg ? 0.80 : preset.hemiInt) * (0.68 + 0.32 * dayFactor);
-      keyLight.intensity = preset.keyInt * dayFactor;
-      fillLight.intensity = preset.fillInt * (0.65 + 0.35 * dayFactor);
-      rimLight.intensity = preset.rimInt;
-    }
-
-    // Phase 8.7: Hide wireframe build box by default; show opt-in box only in studio_grid,
-    // and show low-opacity red OOB reference box ONLY when model exceeds 256x256x260 mm.
     const helpers = this.getBuildHelpers ? this.getBuildHelpers() : null;
     if (helpers) {
       const isGridMode = this.stageKey === "studio_grid";

@@ -3,6 +3,72 @@ use crate::types::{Contour, SliceLayer, SlicePoint, SolidMesh};
 const PREVIEW_PROFILE_VERTS: usize = 6;
 const EXPORT_PROFILE_VERTS: usize = 4;
 const VERTICAL_OVERLAP_MM: f32 = 0.002;
+const SLOPE_AZIMUTH_BINS: usize = 128;
+
+fn build_layer_radial_bins(layers: &[SliceLayer]) -> Vec<(f32, [f32; SLOPE_AZIMUTH_BINS])> {
+    let mut out = Vec::with_capacity(layers.len());
+    for layer in layers {
+        let mut sums = [0.0f32; SLOPE_AZIMUTH_BINS];
+        let mut counts = [0u16; SLOPE_AZIMUTH_BINS];
+        let mut sum_all = 0.0f32;
+        let mut cnt_all = 0u32;
+
+        for contour in &layer.contours {
+            for pt in &contour.points {
+                let r = pt.x.hypot(pt.y);
+                let th = pt.y.atan2(pt.x).rem_euclid(std::f32::consts::TAU);
+                let bin = ((th / std::f32::consts::TAU) * SLOPE_AZIMUTH_BINS as f32).floor()
+                    as usize
+                    % SLOPE_AZIMUTH_BINS;
+                sums[bin] += r;
+                counts[bin] = counts[bin].saturating_add(1);
+                sum_all += r;
+                cnt_all += 1;
+            }
+        }
+        let fallback_r = if cnt_all > 0 {
+            sum_all / cnt_all as f32
+        } else {
+            30.0
+        };
+        let mut bins = [fallback_r; SLOPE_AZIMUTH_BINS];
+        for b in 0..SLOPE_AZIMUTH_BINS {
+            if counts[b] > 0 {
+                bins[b] = sums[b] / counts[b] as f32;
+            }
+        }
+        out.push((layer.z_mm, bins));
+    }
+    out
+}
+
+fn vertical_slope_secant(
+    layer_pos: usize,
+    theta: f32,
+    radial_table: &[(f32, [f32; SLOPE_AZIMUTH_BINS])],
+) -> f32 {
+    if radial_table.len() < 2 {
+        return 1.0;
+    }
+    let bin = ((theta.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU)
+        * SLOPE_AZIMUTH_BINS as f32)
+        .floor() as usize
+        % SLOPE_AZIMUTH_BINS;
+    let i0 = layer_pos.saturating_sub(2);
+    let i1 = (layer_pos + 2).min(radial_table.len() - 1);
+    if i1 <= i0 {
+        return 1.0;
+    }
+    let dz = (radial_table[i1].0 - radial_table[i0].0).abs();
+    if dz < 1e-4 {
+        return 1.0;
+    }
+    let dr = (radial_table[i1].1[bin] - radial_table[i0].1[bin]).abs();
+    let tan_alpha = dr / dz;
+    // cos(alpha) = 1 / sqrt(1 + tan^2(alpha)); d_eff = d / max(cos(alpha), 0.35)
+    let cos_alpha = (1.0 / (1.0 + tan_alpha * tan_alpha).sqrt()).max(0.35);
+    1.0 / cos_alpha
+}
 
 /// Builds watertight, outward-normal manifold bead geometry for Three.js volumetric preview.
 /// Outer wall has a subtle beveled ridge to catch studio lighting like real extruded filament,
@@ -16,20 +82,28 @@ pub fn solidify_layers(
 ) -> SolidMesh {
     let mut positions = Vec::new();
     let mut normals = Vec::new();
+    let mut optical_thickness = Vec::new();
     let mut indices = Vec::new();
     let seam_tuck = hidden_seam_mm.clamp(0.0, 0.5);
     let wall = wall_thickness_mm.clamp(0.6, 5.0);
+    let radial_table = build_layer_radial_bins(layers);
 
-    for layer in layers.iter().filter(|l| l.is_color_a == color_a) {
+    for (layer_pos, layer) in layers.iter().enumerate() {
+        if layer.is_color_a != color_a {
+            continue;
+        }
         for contour in &layer.contours {
             append_preview_bead(
                 contour,
                 layer.index,
+                layer_pos,
+                &radial_table,
                 layer_height_mm,
                 wall,
                 seam_tuck,
                 &mut positions,
                 &mut normals,
+                &mut optical_thickness,
                 &mut indices,
             );
         }
@@ -39,6 +113,7 @@ pub fn solidify_layers(
         positions,
         normals,
         indices,
+        optical_thickness,
     }
 }
 
@@ -75,10 +150,12 @@ pub fn solidify_for_3mf(
         }
     }
 
+    let vert_count = positions.len() / 3;
     SolidMesh {
         positions,
         normals,
         indices,
+        optical_thickness: vec![wall; vert_count],
     }
 }
 
@@ -97,11 +174,14 @@ fn find_rear_seam_index(points: &[SlicePoint]) -> usize {
 fn append_preview_bead(
     contour: &Contour,
     layer_index: usize,
+    layer_pos: usize,
+    radial_table: &[(f32, [f32; SLOPE_AZIMUTH_BINS])],
     layer_height_mm: f32,
     wall_thickness_mm: f32,
     seam_tuck_mm: f32,
     positions: &mut Vec<f32>,
     normals: &mut Vec<f32>,
+    optical_thickness: &mut Vec<f32>,
     indices: &mut Vec<u32>,
 ) {
     let n = contour.points.len();
@@ -157,12 +237,21 @@ fn append_preview_bead(
             (outer - bevel, z_bot),
         ];
 
+        let theta = cy.atan2(cx);
+        let slope_sec = vertical_slope_secant(layer_pos, theta, radial_table);
+        let base_d = (wall_thickness_mm
+            + pt.extra_depth_mm
+            + (pt.width_mm - 0.4).max(0.0) * 0.65)
+            .max(0.32);
+        let d_eff = (base_d * slope_sec).clamp(0.32, 14.0);
+
         for k in 0..PREVIEW_PROFILE_VERTS {
             let (dn, z_val) = offsets[k];
             positions.extend_from_slice(&[cx + pt.nx * dn, cy + pt.ny * dn, z_val]);
 
             let (nn, nz) = profile_normals[k];
             normals.extend_from_slice(&[pt.nx * nn, pt.ny * nn, nz]);
+            optical_thickness.push(d_eff);
         }
     }
 

@@ -209,6 +209,8 @@ pub struct SlicePoint {
     pub ny: f32,
     #[allow(dead_code)]
     pub width_mm: f32,
+    /// Additional effective optical thickness (mm) from macro ribs, halftone step-depth, and slope path.
+    pub extra_depth_mm: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -233,6 +235,9 @@ pub struct SolidMesh {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
     pub indices: Vec<u32>,
+    /// Per-vertex effective optical path thickness `d_eff` in mm (`len == positions.len() / 3`),
+    /// coupled with macro ribs, halftone step-depth, and local wall slope `1 / max(cos(alpha), 0.35)`.
+    pub optical_thickness: Vec<f32>,
 }
 
 impl SolidMesh {
@@ -241,9 +246,20 @@ impl SolidMesh {
         if other.indices.is_empty() {
             return;
         }
-        let base_vertex = (self.positions.len() / 3) as u32;
+        let cur_verts = self.positions.len() / 3;
+        if self.optical_thickness.len() < cur_verts {
+            self.optical_thickness.resize(cur_verts, 1.2);
+        }
+        let base_vertex = cur_verts as u32;
         self.positions.extend_from_slice(&other.positions);
         self.normals.extend_from_slice(&other.normals);
+        let other_verts = other.positions.len() / 3;
+        if other.optical_thickness.len() == other_verts {
+            self.optical_thickness.extend_from_slice(&other.optical_thickness);
+        } else {
+            self.optical_thickness
+                .extend(std::iter::repeat_n(1.2, other_verts));
+        }
         self.indices
             .extend(other.indices.iter().map(|&idx| idx + base_vertex));
     }

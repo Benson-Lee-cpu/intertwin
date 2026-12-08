@@ -3,21 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase8_9_cal1";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_9_cal1";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_9_cal1";
+} from "./pkg/halftone_sculpt_studio.js?v=phase8_9_lit2";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase8_9_lit2";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase8_9_lit2";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase8_9_cal1";
+} from "./studio_stage.js?v=phase8_9_lit2";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase8_9_cal1";
+} from "./showcase_export.js?v=phase8_9_lit2";
 import {
   MACRO_FAMILY_META,
   STEP_META,
@@ -25,14 +25,14 @@ import {
   toggleLang,
   t,
   applyStaticTranslations,
-} from "./i18n.js?v=phase8_9_cal1";
+} from "./i18n.js?v=phase8_9_lit2";
 import {
   isSfxEnabled,
   toggleSfx,
   playClick,
   playTick,
   playWarn,
-} from "./sfx.js?v=phase8_9_cal1";
+} from "./sfx.js?v=phase8_9_lit2";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -579,7 +579,15 @@ function updateClayProxyVisual() {
   scene.add(clayProxyMesh);
 }
 
-function replaceIndexedMesh(existing, positions, normals, indices, material, visible) {
+function replaceIndexedMesh(
+  existing,
+  positions,
+  normals,
+  indices,
+  material,
+  visible,
+  opticalThickness = null
+) {
   if (existing) {
     scene.remove(existing);
     existing.geometry.dispose();
@@ -589,6 +597,10 @@ function replaceIndexedMesh(existing, positions, normals, indices, material, vis
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  const vertCount = positions.length / 3;
+  if (opticalThickness && opticalThickness.length === vertCount) {
+    geo.setAttribute("aOpticalThickness", new THREE.BufferAttribute(opticalThickness, 1));
+  }
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
   const mesh = new THREE.Mesh(geo, material);
   mesh.castShadow = true;
@@ -938,9 +950,26 @@ function syncSculptParamsToWasm() {
   );
 }
 
+function syncBrushActionButtons(stampCount = null) {
+  const totalStamps =
+    stampCount !== null ? stampCount : engine ? engine.brush_stamp_count() : 0;
+  const hasUndoable = totalStamps > 0 || strokeHistory.length > 0;
+  if (brushUndoBtn) {
+    brushUndoBtn.disabled = !hasUndoable;
+  }
+  if (brushClearBtn) {
+    brushClearBtn.disabled = totalStamps === 0;
+  }
+  const dockUndoBtn = document.getElementById("dock-undo-btn");
+  if (dockUndoBtn) {
+    dockUndoBtn.disabled = !hasUndoable;
+  }
+}
+
 function updateBrushCounter() {
   const count = engine ? engine.brush_stamp_count() : 0;
   brushClearBtn.textContent = t("sculpt.clearCount", { n: count });
+  syncBrushActionButtons(count);
 }
 
 function resetBrushHistory() {
@@ -955,10 +984,10 @@ function handlePipelineFailure(context, err) {
   const msg = String(err || "");
   const fatalWasm =
     /recursive use of an object|unreachable|RuntimeError|memory access out of bounds/i.test(msg);
-  wasmStatusEl.textContent = fatalWasm ? "ERROR (請重新整理)" : "ERROR";
+  wasmStatusEl.textContent = fatalWasm ? t("status.errorReload") : t("status.error");
   wasmStatusEl.className = "value status-err";
   if (macroOverhangBadge && !macroOverhangBadge.classList.contains("hidden")) {
-    macroOverhangBadge.textContent = "ENGINE ERROR — 請重新整理頁面";
+    macroOverhangBadge.textContent = t("status.errorReload");
     macroOverhangBadge.className = "safety-badge status-err";
   }
   if (fatalWasm) {
@@ -987,13 +1016,22 @@ function runFastClayUpdate(sliceSummary = null) {
 }
 
 function refreshDualColorMeshes(summary) {
+  const optThickA =
+    typeof engine.get_solid_optical_thickness_a === "function"
+      ? engine.get_solid_optical_thickness_a()
+      : null;
+  const optThickB =
+    typeof engine.get_solid_optical_thickness_b === "function"
+      ? engine.get_solid_optical_thickness_b()
+      : null;
   beadMeshA = replaceIndexedMesh(
     beadMeshA,
     engine.get_solid_positions_a(),
     engine.get_solid_normals_a(),
     engine.get_solid_indices_a(),
     beadMaterialA,
-    !toggleClay.checked && toggleBeads.checked
+    !toggleClay.checked && toggleBeads.checked,
+    optThickA
   );
   beadMeshB = replaceIndexedMesh(
     beadMeshB,
@@ -1001,8 +1039,10 @@ function refreshDualColorMeshes(summary) {
     engine.get_solid_normals_b(),
     engine.get_solid_indices_b(),
     beadMaterialB,
-    !toggleClay.checked && toggleBeads.checked
+    !toggleClay.checked && toggleBeads.checked,
+    optThickB
   );
+  litController.setLayerHeight(parseFloat(layerHeightSlider.value));
   updateClayProxyVisual();
 
   if (toggleSlices.checked) {
@@ -1027,6 +1067,7 @@ function refreshLightProjectionTexture() {
   try {
     const rgba = engine.get_transmittance_map();
     const meta = engine.get_transmittance_meta();
+    litController.setOpticalCoupling(meta);
     studioStage.updateTransmittanceMap(rgba, meta);
     syncProjectionParamsToStage();
   } catch (err) {
@@ -1458,14 +1499,33 @@ function stampBrushAt(point) {
   updateBrushCounter();
 }
 
+function finalizeActiveBrushStroke() {
+  if (!isBrushing) return;
+  isBrushing = false;
+  controls.enabled = true;
+  lastStampPos = null;
+  if (currentStrokeCount > 0) {
+    strokeHistory.push(currentStrokeCount);
+    appendLog(t("log.brushStroke", { n: currentStrokeCount }));
+    currentStrokeCount = 0;
+  }
+  updateBrushCounter();
+}
+
 renderer.domElement.addEventListener("pointerdown", (evt) => {
   if (activeBrushMode < 0 || evt.button !== 0) return;
+  if (isBrushing && currentStrokeCount > 0) {
+    finalizeActiveBrushStroke();
+  }
   const hit = raycastClayProxy(evt);
   if (!hit) return;
   isBrushing = true;
   currentStrokeCount = 0;
   lastStampPos = null;
   controls.enabled = false;
+  try {
+    renderer.domElement.setPointerCapture?.(evt.pointerId);
+  } catch (_err) {}
   stampBrushAt(hit);
 });
 
@@ -1473,6 +1533,9 @@ renderer.domElement.addEventListener("pointermove", (evt) => {
   if (activeBrushMode < 0) {
     brushCursor.visible = false;
     return;
+  }
+  if (isBrushing && evt.buttons === 0) {
+    finalizeActiveBrushStroke();
   }
   const hit = raycastClayProxy(evt);
   if (hit) {
@@ -1488,17 +1551,10 @@ renderer.domElement.addEventListener("pointermove", (evt) => {
   }
 });
 
-window.addEventListener("pointerup", () => {
-  if (!isBrushing) return;
-  isBrushing = false;
-  controls.enabled = true;
-  lastStampPos = null;
-  if (currentStrokeCount > 0) {
-    strokeHistory.push(currentStrokeCount);
-    appendLog(`Clay brush stroke (+${currentStrokeCount} stamps) — 切回 Orbit 套用至雙色成品`);
-    currentStrokeCount = 0;
-  }
-});
+window.addEventListener("pointerup", finalizeActiveBrushStroke);
+window.addEventListener("pointercancel", finalizeActiveBrushStroke);
+window.addEventListener("mouseup", finalizeActiveBrushStroke);
+window.addEventListener("blur", finalizeActiveBrushStroke);
 
 // --- File Handlers & Dual-Track Exporters ---
 function loadStlFromBytes(fileName, bytes) {
@@ -1941,34 +1997,51 @@ function syncBrushHintText() {
     "2": "sculpt.hintWiden",
     "3": "sculpt.hintSmooth",
   };
+  const dockKeys = {
+    "-1": "dock.hint",
+    "0": "dock.hintBrushPush",
+    "1": "dock.hintBrushPull",
+    "2": "dock.hintBrushWiden",
+    "3": "dock.hintBrushSmooth",
+  };
   const key = modeKeys[String(activeBrushMode)] || "sculpt.hintOrbit";
   if (brushHint) brushHint.textContent = t(key);
+  const dockHintEl = document.getElementById("dock-hint") || document.querySelector(".dock-hint");
+  if (dockHintEl) {
+    const dockKey = dockKeys[String(activeBrushMode)] || "dock.hint";
+    dockHintEl.setAttribute("data-i18n", dockKey);
+    dockHintEl.textContent = t(dockKey);
+  }
+}
+
+function setBrushMode(nextMode, { rebuildIfDirty = true } = {}) {
+  finalizeActiveBrushStroke();
+  activeBrushMode = nextMode;
+  document.querySelectorAll("[data-brush]").forEach((b) => {
+    b.classList.toggle("active", parseInt(b.dataset.brush, 10) === activeBrushMode);
+  });
+  syncBrushHintText();
+  const cursorColors = { 0: 0xe8833a, 1: 0x3ea8d8, 2: 0x58c78a, 3: 0xffffff };
+  if (cursorColors[activeBrushMode]) {
+    brushCursorMat.color.setHex(cursorColors[activeBrushMode]);
+  }
+  if (activeBrushMode >= 0) {
+    toggleClay.checked = true;
+    studioStage.setBrushModeActive(true);
+    updateClayProxyVisual();
+    applyLayerVisibility();
+  } else {
+    brushCursor.visible = false;
+    toggleClay.checked = false;
+    studioStage.setBrushModeActive(false);
+    applyLayerVisibility();
+    if (rebuildIfDirty && fullMeshDirty) runHalftoneAndSolidify();
+  }
 }
 
 document.querySelectorAll("[data-brush]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    activeBrushMode = parseInt(btn.dataset.brush, 10);
-    document.querySelectorAll("[data-brush]").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-
-    syncBrushHintText();
-    const cursorColors = { 0: 0xe8833a, 1: 0x3ea8d8, 2: 0x58c78a, 3: 0xffffff };
-    if (cursorColors[activeBrushMode]) {
-      brushCursorMat.color.setHex(cursorColors[activeBrushMode]);
-    }
-
-    if (activeBrushMode >= 0) {
-      toggleClay.checked = true;
-      studioStage.setBrushModeActive(true);
-      updateClayProxyVisual();
-      applyLayerVisibility();
-    } else {
-      brushCursor.visible = false;
-      toggleClay.checked = false;
-      studioStage.setBrushModeActive(false);
-      applyLayerVisibility();
-      if (fullMeshDirty) runHalftoneAndSolidify();
-    }
+    setBrushMode(parseInt(btn.dataset.brush, 10));
   });
 });
 
@@ -1980,14 +2053,17 @@ brushStrengthSlider.addEventListener("input", () => {
 });
 
 brushUndoBtn.addEventListener("click", () => {
-  if (!engine || strokeHistory.length === 0) return;
-  const lastCount = strokeHistory.pop();
+  if (!engine) return;
+  finalizeActiveBrushStroke();
+  const currentTotal = engine.brush_stamp_count();
+  if (currentTotal === 0 && strokeHistory.length === 0) return;
+  const lastCount = strokeHistory.length > 0 ? strokeHistory.pop() : currentTotal;
   engine.undo_brush_stamps(lastCount);
   fullMeshDirty = true;
   appendLog(`Undid brush stroke (-${lastCount} stamps)`);
+  updateBrushCounter();
   if (toggleClay.checked) {
     updateClayProxyVisual();
-    updateBrushCounter();
   } else {
     runHalftoneAndSolidify();
   }
@@ -1995,13 +2071,14 @@ brushUndoBtn.addEventListener("click", () => {
 
 brushClearBtn.addEventListener("click", () => {
   if (!engine) return;
+  finalizeActiveBrushStroke();
   strokeHistory.length = 0;
   engine.clear_brush_stamps();
   fullMeshDirty = true;
   appendLog("Cleared all brush strokes");
+  updateBrushCounter();
   if (toggleClay.checked) {
     updateClayProxyVisual();
-    updateBrushCounter();
   } else {
     runHalftoneAndSolidify();
   }
@@ -2236,6 +2313,10 @@ colorBPicker.addEventListener("input", () => {
 });
 
 toggleClay.addEventListener("change", () => {
+  if (!toggleClay.checked && activeBrushMode >= 0) {
+    setBrushMode(-1);
+    return;
+  }
   applyLayerVisibility();
   if (toggleClay.checked) {
     updateClayProxyVisual();
@@ -2306,22 +2387,48 @@ macroTurboBtn.addEventListener("click", () => {
   coolOverhangBoostToggle.checked = true;
   coolSlowdownSlider.value = "70";
   syncCoolingConfigToWasm();
-  appendLog("Overhang Guard -> 已一鍵啟用 X2D 強風扇 (P1 100% / P2 90% / 懸垂降速 70%)");
+  appendLog(t("log.turboEnabled"));
 });
+
+const litFinishASelect = document.getElementById("lit-finish-a-select");
+const litFinishBSelect = document.getElementById("lit-finish-b-select");
+
+function normalizeMaterialKey(val) {
+  return val === "translucent_petg" ? "petg_translucent" : val || "pla_basic";
+}
+
+function syncMaterialSelectsAndPills() {
+  const keyA = normalizeMaterialKey(finishASelect.value);
+  const keyB = normalizeMaterialKey(finishBSelect.value);
+  if (finishASelect.value !== keyA) finishASelect.value = keyA;
+  if (finishBSelect.value !== keyB) finishBSelect.value = keyB;
+  if (litFinishASelect && litFinishASelect.value !== keyA) litFinishASelect.value = keyA;
+  if (litFinishBSelect && litFinishBSelect.value !== keyB) litFinishBSelect.value = keyB;
+
+  document.querySelectorAll(".mat-pill-btn[data-mat-slot]").forEach((btn) => {
+    const slot = btn.dataset.matSlot;
+    const activeKey = slot === "a" ? keyA : keyB;
+    const isAct = btn.dataset.matKey === activeKey;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+  });
+}
 
 function syncFilamentMaterialsToWasm() {
   if (!engine || wasmPoisoned || typeof engine.set_filament_materials !== "function") return;
   try {
     const tel = engine.set_filament_materials(finishASelect.value, finishBSelect.value);
     renderPrintTelemetry(tel);
+    refreshLightProjectionTexture();
   } catch (err) {
     appendLog(`Material density sync error: ${err}`);
   }
 }
 
 function syncFilamentFinishesFromUi() {
-  applyFilamentFinish(beadMaterialA, finishASelect.value);
-  applyFilamentFinish(beadMaterialB, finishBSelect.value);
+  syncMaterialSelectsAndPills();
+  applyFilamentFinish(beadMaterialA, finishASelect.value, litUniformsA);
+  applyFilamentFinish(beadMaterialB, finishBSelect.value, litUniformsB);
   syncFilamentMaterialsToWasm();
 }
 
@@ -2370,15 +2477,43 @@ document.querySelectorAll("[data-bg-hex]").forEach((btn) => {
 studioTimeSlider.addEventListener("input", syncStudioStageFromUi);
 studioTableToggle.addEventListener("change", syncStudioStageFromUi);
 if (studioBboxToggle) studioBboxToggle.addEventListener("change", syncStudioStageFromUi);
-finishASelect.addEventListener("change", () => {
-  const lbl = applyFilamentFinish(beadMaterialA, finishASelect.value);
+function applyMaterialSelection(slot, materialKey, adjustDefaultTrans = false) {
+  const normKey = normalizeMaterialKey(materialKey);
+  if (slot === "a") {
+    finishASelect.value = normKey;
+    if (adjustDefaultTrans && normKey === "petg_translucent" && parseFloat(litTransASlider.value) < 0.85) {
+      litTransASlider.value = "0.92";
+      litTransAValue.textContent = "0.92";
+    }
+  } else {
+    finishBSelect.value = normKey;
+    if (adjustDefaultTrans && normKey === "petg_translucent" && parseFloat(litTransBSlider.value) < 0.45) {
+      litTransBSlider.value = "0.85";
+      litTransBValue.textContent = "0.85";
+    } else if (adjustDefaultTrans && normKey === "pla_basic" && parseFloat(litTransBSlider.value) > 0.70) {
+      litTransBSlider.value = "0.25";
+      litTransBValue.textContent = "0.25";
+    }
+  }
+  syncMaterialSelectsAndPills();
+  const lbl =
+    slot === "a"
+      ? applyFilamentFinish(beadMaterialA, finishASelect.value, litUniformsA)
+      : applyFilamentFinish(beadMaterialB, finishBSelect.value, litUniformsB);
+  syncLitAppearanceToWasm();
   syncFilamentMaterialsToWasm();
-  appendLog(`Color A Finish: ${lbl}`);
-});
-finishBSelect.addEventListener("change", () => {
-  const lbl = applyFilamentFinish(beadMaterialB, finishBSelect.value);
-  syncFilamentMaterialsToWasm();
-  appendLog(`Color B Finish: ${lbl}`);
+  syncLitModeFromUi();
+  appendLog(`Color ${slot.toUpperCase()} Material: ${lbl}`);
+}
+
+finishASelect.addEventListener("change", () => applyMaterialSelection("a", finishASelect.value, true));
+finishBSelect.addEventListener("change", () => applyMaterialSelection("b", finishBSelect.value, true));
+litFinishASelect?.addEventListener("change", () => applyMaterialSelection("a", litFinishASelect.value, true));
+litFinishBSelect?.addEventListener("change", () => applyMaterialSelection("b", litFinishBSelect.value, true));
+document.querySelectorAll(".mat-pill-btn[data-mat-slot]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    applyMaterialSelection(btn.dataset.matSlot, btn.dataset.matKey, true);
+  });
 });
 
 function syncProjectionParamsToStage() {
@@ -2656,7 +2791,11 @@ function buildMacroFamilyGrid() {
 }
 
 function setActiveStep(stepNum) {
-  currentStep = Math.max(1, Math.min(6, stepNum));
+  const nextStep = Math.max(1, Math.min(6, stepNum));
+  if (nextStep !== 4 && activeBrushMode >= 0) {
+    setBrushMode(-1);
+  }
+  currentStep = nextStep;
   const searchInput = document.getElementById("control-search");
   if (searchInput && searchInput.value.trim()) {
     searchInput.value = "";
@@ -2917,10 +3056,7 @@ function syncUiChrome() {
   }
   if (lblA) lblA.textContent = showColorA ? t("dock.showA") : t("dock.hideA");
   if (lblB) lblB.textContent = showColorB ? t("dock.showB") : t("dock.hideB");
-  const dockUndoBtn = document.getElementById("dock-undo-btn");
-  if (dockUndoBtn) {
-    dockUndoBtn.disabled = currentStep !== 4 || strokeHistory.length === 0;
-  }
+  syncBrushActionButtons();
 }
 
 function applyTheme(theme) {
@@ -3108,6 +3244,10 @@ function initTaoiUiChrome() {
       exportPop?.classList.add("hidden");
       guideModal?.classList.add("hidden");
       closeMobileDrawers();
+      if (document.body.classList.contains("canvas-focus-mode")) {
+        document.body.classList.remove("canvas-focus-mode");
+        if (typeof window._syncFocusCanvasBtn === "function") window._syncFocusCanvasBtn();
+      }
       if (searchInput && searchInput.value) {
         searchInput.value = "";
         applyGlobalControlSearch("");
@@ -3132,21 +3272,29 @@ function initTaoiUiChrome() {
     }
   });
 
-  // Desktop Focus Canvas Mode (>= 1360px)
+  // Focus Canvas Mode (Desktop >= 1360px & Compact / Narrow viewports)
   const focusBtn = document.getElementById("focus-canvas-btn");
   const focusLabel = document.getElementById("focus-canvas-label");
   const syncFocusCanvasBtn = () => {
     const isFocus = document.body.classList.contains("canvas-focus-mode");
+    const labelText = isFocus ? t("top.showPanels") : t("top.focusCanvas");
     if (focusBtn) {
       focusBtn.classList.toggle("active", isFocus);
       focusBtn.setAttribute("aria-pressed", isFocus ? "true" : "false");
-      focusBtn.title = isFocus ? t("top.showPanels") : t("top.focusCanvas");
+      focusBtn.title = labelText;
+      focusBtn.setAttribute("aria-label", labelText);
     }
     if (focusLabel) {
-      focusLabel.textContent = isFocus ? t("top.showPanels") : t("top.focusCanvas");
+      focusLabel.textContent = labelText;
     }
   };
   focusBtn?.addEventListener("click", () => {
+    const enteringFocus = !document.body.classList.contains("canvas-focus-mode");
+    if (enteringFocus) {
+      closeMobileDrawers();
+      exportPop?.classList.add("hidden");
+      exportBtn?.setAttribute("aria-expanded", "false");
+    }
     document.body.classList.toggle("canvas-focus-mode");
     syncFocusCanvasBtn();
   });
@@ -3470,7 +3618,7 @@ async function bootstrap() {
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_9_cal1",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase8_9_lit2",
         import.meta.url
       ),
     });

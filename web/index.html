@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
   <title>Halftone Sculpt Studio — Phase 8.9</title>
-  <link rel="stylesheet" href="./styles.css?v=phase8_9_cal1" />
+  <link rel="stylesheet" href="./styles.css?v=phase8_9_lit2" />
   <script type="importmap">
     {
       "imports": {
@@ -81,7 +81,7 @@
           <span class="step-label" data-step-short="6">展示</span>
         </button>
       </div>
-      <button id="surprise-btn" class="rail-bottom-btn" type="button" title="物理防呆隨機組合器型、紋理與配色">
+      <button id="surprise-btn" class="rail-bottom-btn" type="button" data-i18n-title="nav.surpriseHint" title="物理防呆隨機組合器型、紋理與配色">
         <span>✦</span>
         <span data-i18n="nav.surprise">隨機靈感</span>
       </button>
@@ -92,7 +92,7 @@
       <div class="drawer-header">
         <div class="drawer-header-top">
           <div id="step-indicator" class="step-kicker">步驟 1 / 6</div>
-          <button id="left-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
+          <button id="left-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" data-i18n-aria-label="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
         </div>
         <h2 id="step-title">巨觀形體與來源</h2>
         <p id="step-subtitle">選擇 15 種巨觀形體家族、調整水平截面，或匯入外部 STL / G-code。</p>
@@ -437,7 +437,7 @@
 
         <!-- ==================== STEP 3: SURFACE & MATERIALS ==================== -->
         <section class="step-panel hidden" data-step-panel="3">
-          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="color filament material finish pla silk cf wood petg pa6 顏色 耗材 材質">
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="color filament material finish pla basic translucent petg silk cf wood pa6 顏色 耗材 材質 標準 半透明">
             <div class="control-card-title">
               <span data-i18n="surface.colorsTitle">雙色耗材與質感</span>
             </div>
@@ -454,27 +454,38 @@
             <div class="dual-col">
               <div>
                 <div class="control-row"><label for="finish-a-select" data-i18n="surface.finishA">材質 A (T0)</label></div>
+                <div class="mat-quick-pills" role="group" aria-label="Material A quick optical presets">
+                  <button class="mini-btn mat-pill-btn active" type="button" data-mat-slot="a" data-mat-key="pla_basic" data-i18n="surface.pillPlaBasic">標準 PLA</button>
+                  <button class="mini-btn mat-pill-btn" type="button" data-mat-slot="a" data-mat-key="petg_translucent" data-i18n="surface.pillPetgTrans">半透明 PETG</button>
+                </div>
                 <select id="finish-a-select" class="full-select">
-                  <option value="matte_pla" selected data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
                   <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
-                  <option value="translucent_petg" data-i18n="surface.finishPetg">半透明 PETG</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
                 </select>
               </div>
               <div>
                 <div class="control-row"><label for="finish-b-select" data-i18n="surface.finishB">材質 B (T1)</label></div>
+                <div class="mat-quick-pills" role="group" aria-label="Material B quick optical presets">
+                  <button class="mini-btn mat-pill-btn active" type="button" data-mat-slot="b" data-mat-key="pla_basic" data-i18n="surface.pillPlaBasic">標準 PLA</button>
+                  <button class="mini-btn mat-pill-btn" type="button" data-mat-slot="b" data-mat-key="petg_translucent" data-i18n="surface.pillPetgTrans">半透明 PETG</button>
+                </div>
                 <select id="finish-b-select" class="full-select">
-                  <option value="matte_pla" selected data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
                   <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
-                  <option value="translucent_petg" data-i18n="surface.finishPetg">半透明 PETG</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
                 </select>
               </div>
             </div>
+            <p class="hint" data-i18n="surface.opticalHint">光學物理連動：標準 PLA 呈溫潤奶油次表面散射與強明暗對比；半透明 PETG 具高透晶瑩層紋折射，並依耗材色染亮周圍牆面與桌面。</p>
           </div>
 
           <div class="control-card" data-search-group data-search-step="3" data-search-keywords="halftone texture image upload procedural kumiko noise voronoi warp ridged billow topo pores turing stipple crackle step depth contrast repeat micro invert 紋理 圖片 組子 噪點 偏移深度 對比">
@@ -935,10 +946,37 @@
 
         <!-- ==================== STEP 6: SHARE, LIT MODE & SHOWCASE ==================== -->
         <section class="step-panel hidden" data-step-panel="6">
-          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="lit mode darkroom lamp kelvin intensity translucency 點燈 暗房 色溫 透光">
+          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="lit mode darkroom lamp kelvin intensity translucency pla basic petg 點燈 暗房 色溫 透光 材質">
             <div class="control-card-title">
               <span data-i18n="share.litTitle">暗房點燈預覽 (Lit Mode)</span>
             </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row"><label for="lit-finish-a-select" data-i18n="surface.finishA">材質 A (T0)</label></div>
+                <select id="lit-finish-a-select" class="full-select">
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
+                  <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
+                  <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
+                  <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                </select>
+              </div>
+              <div>
+                <div class="control-row"><label for="lit-finish-b-select" data-i18n="surface.finishB">材質 B (T1)</label></div>
+                <select id="lit-finish-b-select" class="full-select">
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
+                  <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
+                  <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
+                  <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                </select>
+              </div>
+            </div>
+            <p class="hint" data-i18n="share.opticalSyncHint">燈罩亮度、牆面投影柔焦與房間環境光色已與 A/B 耗材顏色、材質（標準 PLA／半透明 PETG）及編織鏤空比例即時物理耦合。</p>
             <div class="control-row">
               <label for="lit-temp-slider" data-i18n="share.litTemp">色溫 (K)</label>
               <span id="lit-temp-value" class="mono">2700K</span>
@@ -1010,13 +1048,13 @@
               </div>
             </div>
             <div class="bg-swatch-row" aria-label="Quick backdrop color swatches">
-              <button class="bg-swatch" data-bg-hex="#23262d" style="background:#23262d" type="button" title="黑曜深炭"></button>
-              <button class="bg-swatch" data-bg-hex="#18202c" style="background:#18202c" type="button" title="深岩板藍"></button>
-              <button class="bg-swatch" data-bg-hex="#1c2420" style="background:#1c2420" type="button" title="墨綠森林"></button>
-              <button class="bg-swatch" data-bg-hex="#302826" style="background:#302826" type="button" title="深焙濃縮"></button>
-              <button class="bg-swatch" data-bg-hex="#cfc6ba" style="background:#cfc6ba" type="button" title="暖灰陶土"></button>
-              <button class="bg-swatch" data-bg-hex="#d6e0e8" style="background:#d6e0e8" type="button" title="北歐霧藍"></button>
-              <button class="bg-swatch" data-bg-hex="#ece9e2" style="background:#ece9e2" type="button" title="暖白藝廊"></button>
+              <button class="bg-swatch" data-bg-hex="#23262d" style="background:#23262d" type="button" data-i18n-title="share.swatchObsidian" data-i18n-aria-label="share.swatchObsidian" title="黑曜深炭" aria-label="黑曜深炭"></button>
+              <button class="bg-swatch" data-bg-hex="#18202c" style="background:#18202c" type="button" data-i18n-title="share.swatchSlate" data-i18n-aria-label="share.swatchSlate" title="深岩板藍" aria-label="深岩板藍"></button>
+              <button class="bg-swatch" data-bg-hex="#1c2420" style="background:#1c2420" type="button" data-i18n-title="share.swatchForest" data-i18n-aria-label="share.swatchForest" title="墨綠森林" aria-label="墨綠森林"></button>
+              <button class="bg-swatch" data-bg-hex="#302826" style="background:#302826" type="button" data-i18n-title="share.swatchEspresso" data-i18n-aria-label="share.swatchEspresso" title="深焙濃縮" aria-label="深焙濃縮"></button>
+              <button class="bg-swatch" data-bg-hex="#cfc6ba" style="background:#cfc6ba" type="button" data-i18n-title="share.swatchClay" data-i18n-aria-label="share.swatchClay" title="暖灰陶土" aria-label="暖灰陶土"></button>
+              <button class="bg-swatch" data-bg-hex="#d6e0e8" style="background:#d6e0e8" type="button" data-i18n-title="share.swatchNordic" data-i18n-aria-label="share.swatchNordic" title="北歐霧藍" aria-label="北歐霧藍"></button>
+              <button class="bg-swatch" data-bg-hex="#ece9e2" style="background:#ece9e2" type="button" data-i18n-title="share.swatchGallery" data-i18n-aria-label="share.swatchGallery" title="暖白藝廊" aria-label="暖白藝廊"></button>
             </div>
             <div class="control-row">
               <label for="studio-time-slider" data-i18n="share.timeOfDay">日夜光影時間</label>
@@ -1140,7 +1178,7 @@
           <span class="ready-dot"></span>
           <span id="ready-pill-text">可直接列印</span>
         </div>
-        <button id="right-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
+        <button id="right-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" data-i18n-aria-label="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
       </div>
       <div class="right-scroll">
 
@@ -1245,19 +1283,19 @@
 
     <!-- 5. Bottom-Center Floating Dock -->
     <div id="bottom-dock-wrap">
-      <div class="dock-hint" data-i18n="dock.hint">左鍵拖曳旋轉 360° · 右鍵平移 · 滾輪縮放</div>
+      <div id="dock-hint" class="dock-hint" data-i18n="dock.hint">左鍵拖曳旋轉 360° · 右鍵平移 · 滾輪縮放</div>
       <div id="bottom-dock" class="floating-panel">
-        <button id="dock-undo-btn" class="dock-btn" type="button" data-i18n-title="dock.undoHint" title="復原最近一筆黏土筆刷筆觸（步驟 4 可用）" disabled>
+        <button id="dock-undo-btn" class="dock-btn" type="button" data-i18n-title="dock.undoHint" title="復原最近一筆黏土筆刷筆觸" disabled>
           <span>↶</span>
           <span data-i18n="dock.undo">復原筆觸</span>
         </button>
-        <button id="dock-color-a-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" title="切換耗材 A (T0) 顯示">
+        <button id="dock-color-a-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" data-i18n-title="dock.toggleATitle" title="切換耗材 A (T0) 顯示">
           <span id="dock-swatch-a" class="dock-swatch" style="background:#f0e4d0"></span>
           <svg class="dock-eye icon-eye-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
           <svg class="dock-eye icon-eye-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2.8 2.8 0 0 0 3.7 3.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.5 7 10 7a10 10 0 0 0 3.7-.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
           <span id="dock-color-a-label" data-i18n="dock.showA">顯示 A</span>
         </button>
-        <button id="dock-color-b-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" title="切換耗材 B (T1) 顯示">
+        <button id="dock-color-b-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" data-i18n-title="dock.toggleBTitle" title="切換耗材 B (T1) 顯示">
           <span id="dock-swatch-b" class="dock-swatch" style="background:#243447"></span>
           <svg class="dock-eye icon-eye-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
           <svg class="dock-eye icon-eye-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2.8 2.8 0 0 0 3.7 3.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.5 7 10 7a10 10 0 0 0 3.7-.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
@@ -1291,6 +1329,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=phase8_9_cal1"></script>
+  <script type="module" src="./main.js?v=phase8_9_lit2"></script>
 </body>
 </html>
