@@ -24,6 +24,14 @@ export class StudioEngine {
      */
     export_3mf(color_a_hex: string, color_b_hex: string): Uint8Array;
     /**
+     * Exports a single lamp hardware part (`0 = LampBase`, `1 = CeilingRose`) as Bambu Studio `.3MF`.
+     */
+    export_assembly_part_3mf(part_id: number, color_hex: string): Uint8Array;
+    /**
+     * Exports a single lamp hardware part (`0 = LampBase`, `1 = CeilingRose`) as Binary `.STL`.
+     */
+    export_assembly_part_stl(part_id: number): Uint8Array;
+    /**
      * Branch B: Exports unified `ToolpathIR` directly to Bambu Lab X2D dual-extruder `.gcode`
      * with default X2D Start / Toolchange / End templates.
      */
@@ -33,6 +41,13 @@ export class StudioEngine {
      * using user-edited Start / Toolchange / End G-code templates and X2D bounds validation.
      */
     export_gcode_with_templates(start_gcode: string, toolchange_gcode: string, end_gcode: string): string;
+    get_assembly_base_indices(): Uint32Array;
+    get_assembly_base_normals(): Float32Array;
+    get_assembly_base_positions(): Float32Array;
+    get_assembly_canopy_indices(): Uint32Array;
+    get_assembly_canopy_normals(): Float32Array;
+    get_assembly_canopy_positions(): Float32Array;
+    get_assembly_summary(): any;
     /**
      * Returns the active empirical `CalibrationProfile` (time, toolchange, and optical constants).
      */
@@ -202,6 +217,11 @@ export class StudioEngine {
      */
     set_image_luma(width: number, height: number, pixels: Uint8Array | number[]): void;
     /**
+     * Phase D: Configures multi-part lamp hardware assembly (E27 / E14 / Kit LED 001 socket,
+     * rear cord exit channel, Male/Female shade fit collar, and optional ceiling rose canopy).
+     */
+    set_lamp_assembly_config(enabled: boolean, socket_mode: number, cord_mode: number, joint_mode: number, joint_tolerance_mm: number, base_height_mm: number, ceiling_rose_enabled: boolean): any;
+    /**
      * Updates Lit Mode filament colors & translucencies and regenerates the `256 x 128`
      * cylindrical transmittance map (`128 KB`) without re-slicing.
      */
@@ -286,8 +306,17 @@ export interface InitOutput {
     readonly studioengine_brush_stamp_count: (a: number) => number;
     readonly studioengine_clear_brush_stamps: (a: number) => void;
     readonly studioengine_export_3mf: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly studioengine_export_assembly_part_3mf: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly studioengine_export_assembly_part_stl: (a: number, b: number) => [number, number, number, number];
     readonly studioengine_export_gcode: (a: number) => [number, number, number, number];
     readonly studioengine_export_gcode_with_templates: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly studioengine_get_assembly_base_indices: (a: number) => [number, number];
+    readonly studioengine_get_assembly_base_normals: (a: number) => [number, number];
+    readonly studioengine_get_assembly_base_positions: (a: number) => [number, number];
+    readonly studioengine_get_assembly_canopy_indices: (a: number) => [number, number];
+    readonly studioengine_get_assembly_canopy_normals: (a: number) => [number, number];
+    readonly studioengine_get_assembly_canopy_positions: (a: number) => [number, number];
+    readonly studioengine_get_assembly_summary: (a: number) => [number, number, number];
     readonly studioengine_get_calibration_profile: (a: number) => [number, number, number];
     readonly studioengine_get_clay_colors: (a: number) => [number, number];
     readonly studioengine_get_clay_indices: (a: number) => [number, number];
@@ -337,6 +366,7 @@ export interface InitOutput {
     readonly studioengine_set_filament_materials: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly studioengine_set_flip_upside_down: (a: number, b: number) => number;
     readonly studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly studioengine_set_lamp_assembly_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly studioengine_set_macro_cross_advanced: (a: number, b: number, c: number) => void;
     readonly studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;

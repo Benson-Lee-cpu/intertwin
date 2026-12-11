@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
   <title>Halftone Sculpt Studio — Phase 8.9</title>
-  <link rel="stylesheet" href="./styles.css?v=phase9_c" />
+  <link rel="stylesheet" href="./styles.css?v=phase9_d" />
   <script type="importmap">
     {
       "imports": {
@@ -480,6 +480,94 @@
             </div>
 
             <div id="bottom-clamp-warning" class="safety-badge status-warn hidden" role="status"></div>
+          </div>
+
+          <!-- Phase D: Multi-Part Lamp Hardware Assembly & Exploded View -->
+          <div id="assembly-config-card" class="control-card" data-search-group data-search-step="2" data-search-keywords="lamp assembly hardware e27 e14 led kit 001 cord slot male female tolerance ceiling rose exploded 燈具 五金 燈座 出線槽 卡榫 公差 吸頂蓋 爆炸圖 分件">
+            <div class="control-card-title">
+              <span data-i18n="assembly.title">多件燈具五金與爆炸圖</span>
+            </div>
+            <label class="checkbox-label">
+              <input id="assembly-enable-toggle" type="checkbox" />
+              <span data-i18n="assembly.enable">啟用多件燈具五金裝配（底座＋卡榫＋出線槽）</span>
+            </label>
+            <div id="assembly-body-wrap" class="bottom-sub-wrap hidden">
+              <div class="control-row">
+                <label for="assembly-socket-select" data-i18n="assembly.socket">燈座標準</label>
+                <select id="assembly-socket-select">
+                  <option value="0" selected>E27 (Ø40.5mm)</option>
+                  <option value="1">E14 (Ø28.5mm)</option>
+                  <option value="2">Kit LED 001 (Ø59.5mm)</option>
+                </select>
+              </div>
+              <div class="control-row">
+                <label for="assembly-cord-select" data-i18n="assembly.cord">電線出線槽</label>
+                <select id="assembly-cord-select">
+                  <option value="0" data-i18n="assembly.cordNone">無出線槽</option>
+                  <option value="1">LED Kit (Ø2.8mm)</option>
+                  <option value="2" selected data-i18n="assembly.cordTextile">織布線 (Ø6.0mm)</option>
+                  <option value="3">PP 2×0.75 (Ø6.2mm)</option>
+                </select>
+              </div>
+              <div class="control-row">
+                <label for="assembly-joint-select" data-i18n="assembly.joint">底座卡榫配合</label>
+                <select id="assembly-joint-select">
+                  <option value="0" data-i18n="assembly.jointNone">無卡榫（平放）</option>
+                  <option value="1" selected data-i18n="assembly.jointMale">公榫內插 (Male)</option>
+                  <option value="2" data-i18n="assembly.jointFemale">母槽外包 (Female)</option>
+                </select>
+              </div>
+              <div class="dual-col">
+                <div>
+                  <div class="control-row">
+                    <label for="assembly-tol-slider" data-i18n="assembly.tolerance">配合公差</label>
+                    <span id="assembly-tol-value" class="mono">0.25mm</span>
+                  </div>
+                  <input id="assembly-tol-slider" type="range" min="0.10" max="0.60" step="0.05" value="0.25" />
+                </div>
+                <div>
+                  <div class="control-row">
+                    <label for="assembly-height-slider" data-i18n="assembly.baseHeight">底座高度</label>
+                    <span id="assembly-height-value" class="mono">26mm</span>
+                  </div>
+                  <input id="assembly-height-slider" type="range" min="16" max="60" step="1" value="26" />
+                </div>
+              </div>
+              <label class="checkbox-label">
+                <input id="assembly-canopy-toggle" type="checkbox" />
+                <span data-i18n="assembly.canopy">附帶吸頂蓋配件 (Ceiling Rose Ø96mm)</span>
+              </label>
+
+              <div class="phase-b-divider"></div>
+              <div class="control-row">
+                <label for="assembly-explode-slider" data-i18n="assembly.explode">組裝 ↔ 爆炸圖檢視</label>
+                <span id="assembly-explode-value" class="mono">0%</span>
+              </div>
+              <input id="assembly-explode-slider" type="range" min="0" max="100" step="2" value="0" />
+              <div class="dual-col">
+                <button id="assembly-view-assembled-btn" class="mini-btn active" type="button" data-i18n="assembly.assembledBtn">組裝 0%</button>
+                <button id="assembly-view-exploded-btn" class="mini-btn" type="button" data-i18n="assembly.explodedBtn">爆炸圖 100%</button>
+              </div>
+              <div class="dual-col">
+                <label class="checkbox-label">
+                  <input id="assembly-show-base-toggle" type="checkbox" checked />
+                  <span data-i18n="assembly.showBase">顯示底座</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="assembly-show-canopy-toggle" type="checkbox" checked />
+                  <span data-i18n="assembly.showCanopy">顯示吸頂蓋</span>
+                </label>
+              </div>
+              <div id="assembly-summary-line" class="mono muted-line">—</div>
+              <div class="dual-col">
+                <button id="export-base-stl-btn" class="mini-btn" type="button" data-i18n="assembly.exportBaseStl">匯出底座 .STL</button>
+                <button id="export-base-3mf-btn" class="mini-btn" type="button" data-i18n="assembly.exportBase3mf">匯出底座 .3MF</button>
+              </div>
+              <div id="assembly-canopy-export-row" class="dual-col hidden">
+                <button id="export-canopy-stl-btn" class="mini-btn" type="button" data-i18n="assembly.exportCanopyStl">匯出吸頂蓋 .STL</button>
+                <button id="export-canopy-3mf-btn" class="mini-btn" type="button" data-i18n="assembly.exportCanopy3mf">匯出吸頂蓋 .3MF</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1343,6 +1431,7 @@
           <path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
+      <button id="library-modal-btn" class="toolbar-pill-btn" type="button" data-i18n="top.library" title="本機作品庫與實印日誌">作品庫</button>
       <button id="guide-btn" class="toolbar-pill-btn" type="button" data-i18n="top.guide">操作指南</button>
     </div>
 
@@ -1537,6 +1626,57 @@
       </div>
     </div>
 
+    <!-- Phase D: 100% Local Project Library & Print Notes Modal (IndexedDB / localStorage) -->
+    <div id="library-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
+      <div class="floating-panel modal-card library-modal-card">
+        <div class="library-modal-header">
+          <h2 id="library-modal-title" data-i18n="lib.title">本機作品庫與實印日誌</h2>
+          <button id="library-close-btn" class="drawer-close-btn" type="button" data-i18n-aria-label="guide.close" aria-label="關閉">×</button>
+        </div>
+        <div class="tab-bar" role="tablist" aria-label="Local Library Tabs">
+          <button id="lib-tab-projects" class="tab-btn active" type="button" role="tab" aria-selected="true" data-i18n="lib.tabProjects">作品庫 (Library)</button>
+          <button id="lib-tab-notes" class="tab-btn" type="button" role="tab" aria-selected="false" data-i18n="lib.tabNotes">實印日誌 (Notes)</button>
+        </div>
+
+        <div id="lib-panel-projects" class="lib-panel">
+          <div class="lib-save-row">
+            <input id="lib-project-name-input" class="lib-text-input" type="text" maxlength="64" data-i18n-placeholder="lib.projectNamePlaceholder" placeholder="專案名稱（如：雙色竹節桌燈）" />
+            <button id="lib-save-project-btn" class="mini-btn accent-mini-btn" type="button" data-i18n="lib.saveCurrent">儲存目前專案</button>
+          </div>
+          <div class="dual-col">
+            <label id="lib-import-json-label" class="mini-btn lib-file-btn" for="lib-import-json-input" role="button" tabindex="0" data-i18n="lib.importJson">匯入專案 JSON</label>
+            <input id="lib-import-json-input" type="file" accept=".json,application/json" hidden />
+            <button id="lib-export-all-btn" class="mini-btn" type="button" data-i18n="lib.exportAll">備份全部 JSON</button>
+          </div>
+          <div id="lib-projects-list" class="lib-list"></div>
+        </div>
+
+        <div id="lib-panel-notes" class="lib-panel hidden">
+          <div class="lib-save-row">
+            <input id="note-title-input" class="lib-text-input" type="text" maxlength="64" data-i18n-placeholder="lib.noteTitlePlaceholder" placeholder="本次試印件名稱" />
+            <button id="note-pull-slicer-btn" class="mini-btn" type="button" data-i18n="lib.pullSlicer">帶入目前切片參數</button>
+          </div>
+          <div id="note-params-preview" class="note-params-box mono">—</div>
+          <div class="control-row">
+            <label for="note-rating-select" data-i18n="lib.noteRating">實印品質評分</label>
+            <select id="note-rating-select" class="compact-select">
+              <option value="5" selected>★★★★★ (5/5)</option>
+              <option value="4">★★★★☆ (4/5)</option>
+              <option value="3">★★★☆☆ (3/5)</option>
+              <option value="2">★★☆☆☆ (2/5)</option>
+              <option value="1">★☆☆☆☆ (1/5)</option>
+            </select>
+          </div>
+          <textarea id="note-text-input" class="tpl-textarea" rows="3" data-i18n-placeholder="lib.notePlaceholder" placeholder="記錄耗材品牌、懸垂表現、透光效果、卡榫鬆緊度或下次微調方向…"></textarea>
+          <div class="dual-col">
+            <button id="note-save-btn" class="mini-btn accent-mini-btn" type="button" data-i18n="lib.addNote">新增實印紀錄</button>
+            <button id="note-export-btn" class="mini-btn" type="button" data-i18n="lib.exportNotes">匯出日誌 JSON</button>
+          </div>
+          <div id="lib-notes-list" class="lib-list"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Lightweight Guide Modal -->
     <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
       <div class="floating-panel modal-card">
@@ -1547,6 +1687,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=phase9_c"></script>
+  <script type="module" src="./main.js?v=phase9_d"></script>
 </body>
 </html>

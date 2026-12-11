@@ -2683,6 +2683,137 @@ input[type="range"]:active::-moz-range-thumb {
   cursor: grabbing;
 }
 
+/* Phase D: Local Project Library & Print Notes Modal (Zero blur compositing, fonts >= 11px, buttons >= 32px) */
+.library-modal-card {
+  width: min(560px, calc(100vw - 28px));
+  max-height: min(82vh, 720px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.library-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.library-modal-header h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.lib-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.lib-save-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.lib-text-input {
+  flex: 1 1 auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text-main);
+  font-size: 13px;
+  font-family: var(--font-sans);
+}
+
+.lib-file-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.note-params-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--recessed-bg);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 44vh;
+  padding-right: 2px;
+}
+
+.lib-item-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--card-shadow);
+}
+
+.lib-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lib-item-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-item-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lib-item-body {
+  font-size: 12px;
+  color: var(--text-main);
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.lib-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lib-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--recessed-bg);
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .step-pill-btn,
   .rail-bottom-btn,

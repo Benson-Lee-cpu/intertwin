@@ -3,21 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase9_c";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase9_c";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase9_c";
+} from "./pkg/halftone_sculpt_studio.js?v=phase9_d";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase9_d";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase9_d";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase9_c";
+} from "./studio_stage.js?v=phase9_d";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase9_c";
+} from "./showcase_export.js?v=phase9_d";
 import {
   MACRO_FAMILY_META,
   STEP_META,
@@ -25,14 +25,24 @@ import {
   toggleLang,
   t,
   applyStaticTranslations,
-} from "./i18n.js?v=phase9_c";
+} from "./i18n.js?v=phase9_d";
 import {
   isSfxEnabled,
   toggleSfx,
   playClick,
   playTick,
   playWarn,
-} from "./sfx.js?v=phase9_c";
+} from "./sfx.js?v=phase9_d";
+import {
+  listProjects,
+  saveProject,
+  duplicateProject,
+  deleteProject,
+  importProjectsFromJson,
+  listNotes,
+  saveNote,
+  deleteNote,
+} from "./local_store.js?v=phase9_d";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -194,6 +204,51 @@ const cageRingExpandBtn = document.getElementById("cage-ring-expand-btn");
 const cageRingShrinkBtn = document.getElementById("cage-ring-shrink-btn");
 const cageRingResetBtn = document.getElementById("cage-ring-reset-btn");
 const cageResetAllBtn = document.getElementById("cage-reset-all-btn");
+// Phase D: Multi-Part Lamp Assembly & Local Library / Notes Controls
+const assemblyEnableToggle = document.getElementById("assembly-enable-toggle");
+const assemblyBodyWrap = document.getElementById("assembly-body-wrap");
+const assemblySocketSelect = document.getElementById("assembly-socket-select");
+const assemblyCordSelect = document.getElementById("assembly-cord-select");
+const assemblyJointSelect = document.getElementById("assembly-joint-select");
+const assemblyTolSlider = document.getElementById("assembly-tol-slider");
+const assemblyTolValue = document.getElementById("assembly-tol-value");
+const assemblyHeightSlider = document.getElementById("assembly-height-slider");
+const assemblyHeightValue = document.getElementById("assembly-height-value");
+const assemblyCanopyToggle = document.getElementById("assembly-canopy-toggle");
+const assemblyExplodeSlider = document.getElementById("assembly-explode-slider");
+const assemblyExplodeValue = document.getElementById("assembly-explode-value");
+const assemblyViewAssembledBtn = document.getElementById("assembly-view-assembled-btn");
+const assemblyViewExplodedBtn = document.getElementById("assembly-view-exploded-btn");
+const assemblyShowBaseToggle = document.getElementById("assembly-show-base-toggle");
+const assemblyShowCanopyToggle = document.getElementById("assembly-show-canopy-toggle");
+const assemblySummaryLine = document.getElementById("assembly-summary-line");
+const exportBaseStlBtn = document.getElementById("export-base-stl-btn");
+const exportBase3mfBtn = document.getElementById("export-base-3mf-btn");
+const assemblyCanopyExportRow = document.getElementById("assembly-canopy-export-row");
+const exportCanopyStlBtn = document.getElementById("export-canopy-stl-btn");
+const exportCanopy3mfBtn = document.getElementById("export-canopy-3mf-btn");
+
+const libraryModalBtn = document.getElementById("library-modal-btn");
+const libraryModal = document.getElementById("library-modal");
+const libraryCloseBtn = document.getElementById("library-close-btn");
+const libTabProjects = document.getElementById("lib-tab-projects");
+const libTabNotes = document.getElementById("lib-tab-notes");
+const libPanelProjects = document.getElementById("lib-panel-projects");
+const libPanelNotes = document.getElementById("lib-panel-notes");
+const libProjectNameInput = document.getElementById("lib-project-name-input");
+const libSaveProjectBtn = document.getElementById("lib-save-project-btn");
+const libImportJsonLabel = document.getElementById("lib-import-json-label");
+const libImportJsonInput = document.getElementById("lib-import-json-input");
+const libExportAllBtn = document.getElementById("lib-export-all-btn");
+const libProjectsList = document.getElementById("lib-projects-list");
+const noteTitleInput = document.getElementById("note-title-input");
+const notePullSlicerBtn = document.getElementById("note-pull-slicer-btn");
+const noteParamsPreview = document.getElementById("note-params-preview");
+const noteRatingSelect = document.getElementById("note-rating-select");
+const noteTextInput = document.getElementById("note-text-input");
+const noteSaveBtn = document.getElementById("note-save-btn");
+const noteExportBtn = document.getElementById("note-export-btn");
+const libNotesList = document.getElementById("lib-notes-list");
 
 const npAmpSlider = document.getElementById("np-amp-slider");
 const npAmpValue = document.getElementById("np-amp-value");
@@ -916,6 +971,700 @@ function initPhaseCControls() {
   });
 }
 
+// ==========================================================================
+// Phase D: Multi-Part Lamp Hardware Assembly & Local Library / Print Notes
+// ==========================================================================
+let assemblyBaseMesh = null;
+let assemblyCanopyMesh = null;
+let lastAssemblySummary = null;
+let pulledNoteSnapshot = null;
+
+const assemblyHardwareMat = new THREE.MeshStandardMaterial({
+  color: 0x3b3f4a,
+  roughness: 0.56,
+  metalness: 0.14,
+});
+
+function applyAssemblyExplodeAndVisibility() {
+  const enabled = Boolean(assemblyEnableToggle?.checked);
+  const pct = parseInt(assemblyExplodeSlider?.value || "0", 10);
+  const tExp = Math.max(0, Math.min(1, pct / 100));
+  if (assemblyExplodeValue) assemblyExplodeValue.textContent = `${pct}%`;
+  if (assemblyViewAssembledBtn) assemblyViewAssembledBtn.classList.toggle("active", pct === 0);
+  if (assemblyViewExplodedBtn) assemblyViewExplodedBtn.classList.toggle("active", pct >= 95);
+
+  const baseH = lastAssemblySummary?.base_height_mm || parseFloat(assemblyHeightSlider?.value || "26");
+  const modelZ = latestBoundsMm[2] || 150;
+
+  if (assemblyBaseMesh) {
+    assemblyBaseMesh.visible = enabled && Boolean(assemblyShowBaseToggle?.checked ?? true);
+    assemblyBaseMesh.position.z = -baseH - tExp * 44.0;
+  }
+  if (assemblyCanopyMesh) {
+    assemblyCanopyMesh.visible =
+      enabled && Boolean(assemblyCanopyToggle?.checked) && Boolean(assemblyShowCanopyToggle?.checked ?? true);
+    assemblyCanopyMesh.position.z = modelZ + 14.0 + tExp * 48.0;
+  }
+}
+
+function refreshAssemblyMeshesFromWasm() {
+  if (!engine || wasmPoisoned) return;
+  if (typeof engine.get_assembly_base_positions !== "function") return;
+
+  const enabled = Boolean(assemblyEnableToggle?.checked);
+  if (!enabled) {
+    assemblyBaseMesh = replaceIndexedMesh(assemblyBaseMesh, new Float32Array(0), new Float32Array(0), new Uint32Array(0), assemblyHardwareMat, false);
+    assemblyCanopyMesh = replaceIndexedMesh(assemblyCanopyMesh, new Float32Array(0), new Float32Array(0), new Uint32Array(0), assemblyHardwareMat, false);
+    if (assemblySummaryLine) assemblySummaryLine.textContent = "—";
+    return;
+  }
+
+  assemblyBaseMesh = replaceIndexedMesh(
+    assemblyBaseMesh,
+    engine.get_assembly_base_positions(),
+    engine.get_assembly_base_normals(),
+    engine.get_assembly_base_indices(),
+    assemblyHardwareMat,
+    Boolean(assemblyShowBaseToggle?.checked ?? true)
+  );
+  assemblyCanopyMesh = replaceIndexedMesh(
+    assemblyCanopyMesh,
+    engine.get_assembly_canopy_positions(),
+    engine.get_assembly_canopy_normals(),
+    engine.get_assembly_canopy_indices(),
+    assemblyHardwareMat,
+    Boolean(assemblyCanopyToggle?.checked) && Boolean(assemblyShowCanopyToggle?.checked ?? true)
+  );
+  if (typeof engine.get_assembly_summary === "function") {
+    lastAssemblySummary = engine.get_assembly_summary();
+  }
+  renderAssemblySummaryLine();
+  applyAssemblyExplodeAndVisibility();
+}
+
+function renderAssemblySummaryLine() {
+  if (!assemblySummaryLine) return;
+  const s = lastAssemblySummary;
+  if (!s || !s.enabled) {
+    assemblySummaryLine.textContent = "—";
+    return;
+  }
+  assemblySummaryLine.textContent = t("assembly.summaryFmt", {
+    baseD: (s.base_outer_diam_mm || 0).toFixed(1),
+    baseH: Math.round(s.base_height_mm || 0),
+    bore: (s.socket_bore_mm || 0).toFixed(1),
+    fit: s.joint_fit_diam_mm > 0.1 ? s.joint_fit_diam_mm.toFixed(1) : "—",
+  });
+}
+
+function syncLampAssemblyToWasm() {
+  const enabled = Boolean(assemblyEnableToggle?.checked);
+  const socketMode = parseInt(assemblySocketSelect?.value || "0", 10);
+  const cordMode = parseInt(assemblyCordSelect?.value || "2", 10);
+  const jointMode = parseInt(assemblyJointSelect?.value || "1", 10);
+  const tolMm = parseFloat(assemblyTolSlider?.value || "0.25");
+  const baseH = parseFloat(assemblyHeightSlider?.value || "26");
+  const canopyOn = Boolean(assemblyCanopyToggle?.checked);
+
+  if (assemblyBodyWrap) assemblyBodyWrap.classList.toggle("hidden", !enabled);
+  if (assemblyTolValue) assemblyTolValue.textContent = `${tolMm.toFixed(2)}mm`;
+  if (assemblyHeightValue) assemblyHeightValue.textContent = `${Math.round(baseH)}mm`;
+  if (assemblyCanopyExportRow) assemblyCanopyExportRow.classList.toggle("hidden", !canopyOn);
+
+  if (!engine || wasmPoisoned || typeof engine.set_lamp_assembly_config !== "function") return;
+  try {
+    lastAssemblySummary = engine.set_lamp_assembly_config(
+      enabled,
+      socketMode,
+      cordMode,
+      jointMode,
+      tolMm,
+      baseH,
+      canopyOn
+    );
+    refreshAssemblyMeshesFromWasm();
+  } catch (err) {
+    appendLog(`Lamp assembly error: ${err}`);
+  }
+}
+
+function handleExportAssemblyPart(partId, format) {
+  if (!engine || wasmPoisoned) return;
+  const partName = partId === 1 ? "ceiling_rose" : "lamp_base";
+  try {
+    if (format === "stl") {
+      const bytes = engine.export_assembly_part_stl(partId);
+      const blob = new Blob([bytes], { type: "model/stl" });
+      triggerDownload(blob, `halftone_sculpt_${partName}.stl`);
+      appendLog(`Exported ${partName}.stl (${(bytes.length / 1024).toFixed(1)} KB)`);
+    } else {
+      const bytes = engine.export_assembly_part_3mf(partId, "#3b3f4a");
+      const blob = new Blob([bytes], { type: "model/3mf" });
+      triggerDownload(blob, `halftone_sculpt_${partName}.3mf`);
+      appendLog(`Exported ${partName}.3mf (${(bytes.length / 1024).toFixed(1)} KB)`);
+    }
+  } catch (err) {
+    appendLog(`Assembly export failed (${partName}.${format}): ${err}`);
+  }
+}
+
+function captureProjectSnapshot() {
+  return {
+    version: 1,
+    profilePoints: profileEditor ? Array.from(profileEditor.getFlatControlPoints()) : [],
+    formPreset: formPresetSelect?.value || "organic_torso",
+    macro: {
+      family: macroFamilySelect?.value || "0",
+      amp: macroAmpSlider?.value || "0.0",
+      freqX: macroFreqXSlider?.value || "12",
+      freqZ: macroFreqZSlider?.value || "5",
+      sharp: macroSharpSlider?.value || "1.2",
+      famTwist: macroFamTwistSlider?.value || "0.00",
+      baseFade: macroBaseFadeSlider?.value || "6",
+      rimFade: macroRimFadeSlider?.value || "4",
+      cross: macroCrossSelect?.value || "0",
+      squareness: macroSquarenessSlider?.value || "6.0",
+      sides: macroSidesSlider?.value || "6",
+      rounding: macroRoundingSlider?.value || "0.35",
+      crossDepth: macroCrossDepthSlider?.value || "0.18",
+      globalTwist: macroGlobalTwistSlider?.value || "0.00",
+      twistCurve: macroTwistCurveSelect?.value || "0",
+    },
+    wall: {
+      thickness: wallThicknessSlider?.value || "1.20",
+      resample: resampleSlider?.value || "1.8",
+      doubleEnabled: Boolean(doubleWallToggle?.checked),
+      doubleThickness: doubleWallThicknessSlider?.value || "2.4",
+      doubleWaves: doubleWallWavesSlider?.value || "16",
+      doubleAlt: Boolean(doubleWallAltToggle?.checked ?? true),
+    },
+    bottom: {
+      mode: activeBottomMode,
+      thickness: document.getElementById("bottom-thickness-slider")?.value || "1.6",
+      hole: document.getElementById("bottom-hole-slider")?.value || "40",
+    },
+    assembly: {
+      enabled: Boolean(assemblyEnableToggle?.checked),
+      socket: assemblySocketSelect?.value || "0",
+      cord: assemblyCordSelect?.value || "2",
+      joint: assemblyJointSelect?.value || "1",
+      tol: assemblyTolSlider?.value || "0.25",
+      height: assemblyHeightSlider?.value || "26",
+      canopy: Boolean(assemblyCanopyToggle?.checked),
+      explode: assemblyExplodeSlider?.value || "0",
+    },
+    surface: {
+      colorA: colorAPicker?.value || "#f0e4d0",
+      colorB: colorBPicker?.value || "#243447",
+      finishA: finishASelect?.value || "pla_basic",
+      finishB: finishBSelect?.value || "pla_basic",
+      proceduralKind: activeProceduralKind >= 0 ? activeProceduralKind : 0,
+      scale: texScaleSlider?.value || "4",
+      seed: texSeedSlider?.value || "42",
+      rib: texRibSlider?.value || "0.16",
+      projection: projectionSelect?.value || "0",
+      stepDepth: stepDepthSlider?.value || "0.24",
+      contrast: contrastSlider?.value || "1.30",
+      repeatX: repeatXSlider?.value || "1",
+      micro: microSelect?.value || "0",
+      microAmp: microAmpSlider?.value || "0.08",
+      invert: Boolean(invertToggle?.checked),
+      perfEnabled: Boolean(perfEnableToggle?.checked),
+      perfThresh: perfThreshSlider?.value || "0.31",
+      perfBase: perfBaseSlider?.value || "8",
+      perfRim: perfRimSlider?.value || "4",
+    },
+    weave: {
+      enabled: Boolean(weaveEnableToggle?.checked),
+      pattern: weavePatternSelect?.value || "0",
+      freq: weaveFreqSlider?.value || "16",
+      amp: weaveAmpSlider?.value || "1.6",
+      crestFlow: weaveCrestFlow?.value || "1.50",
+      valleyFlow: weaveValleyFlow?.value || "0.90",
+      zAmp: weaveZAmpSlider?.value || "0.40",
+      droopEnabled: Boolean(weaveDroopToggle?.checked),
+      droopStrength: weaveDroopSlider?.value || "0.70",
+      dip: weaveDipSlider?.value || "0.30",
+      footShift: weaveFootShiftSlider?.value || "0.00",
+      explicitSpeed: Boolean(weaveExplicitSpeedToggle?.checked),
+      wallSpeed: weaveWallSpeedSlider?.value || "35",
+      ridgeSpeed: weaveRidgeSpeedSlider?.value || "60",
+      overhangSpeed: weaveOverhangSpeedSlider?.value || "50",
+    },
+    sculpt: {
+      npAmp: npAmpSlider?.value || "0.0",
+      npFreq: npFreqSlider?.value || "6",
+      npTwist: npTwistSlider?.value || "0.0",
+      patNPts: patNPtsSlider?.value || "4",
+      patNLayers: patNLayersSlider?.value || "1",
+      patSpiral: patSpiralSlider?.value || "0",
+      patPush: patPushSlider?.value || "0.00",
+      patWidth: patWidthSlider?.value || "0.00",
+      cageEnabled: Boolean(cageEnableToggle?.checked),
+      cageSmooth: cageSmoothSlider?.value || "0.75",
+      cageOffsets: Array.from(cageOffsets),
+    },
+    print: {
+      nozzle: nozzleSelect?.value || "0.4",
+      layerHeight: layerHeightSlider?.value || "0.20",
+      seamTuck: seamTuckSlider?.value || "0.20",
+      preset: qualityPresetSelect?.value || "0",
+      speed: qualitySpeedSlider?.value || "80",
+      accel: qualityAccelSlider?.value || "5000",
+      primeTail: qualityPrimeTailSlider?.value || "6.0",
+      postSwap: qualityPostSwapSlider?.value || "8.0",
+      turbo: Boolean(coolTurboToggle?.checked),
+      p1: coolP1Slider?.value || "70",
+      p2: coolP2Slider?.value || "0",
+      offLayers: coolFirstLayersSlider?.value || "3",
+      overhangBoost: Boolean(coolOverhangBoostToggle?.checked ?? true),
+      overhangDeg: coolOverhangDegSlider?.value || "40",
+      slowdown: coolSlowdownSlider?.value || "70",
+      minLayerTime: coolMinLayerTimeSlider?.value || "6",
+    },
+  };
+}
+
+function restoreProjectSnapshot(st) {
+  if (!st || typeof st !== "object") return;
+  const setVal = (el, v) => {
+    if (el && v !== undefined && v !== null) el.value = String(v);
+  };
+  const setChk = (el, v) => {
+    if (el && typeof v === "boolean") el.checked = v;
+  };
+
+  if (st.formPreset) setVal(formPresetSelect, st.formPreset);
+  if (st.macro) {
+    setVal(macroFamilySelect, st.macro.family);
+    setVal(macroAmpSlider, st.macro.amp);
+    setVal(macroFreqXSlider, st.macro.freqX);
+    setVal(macroFreqZSlider, st.macro.freqZ);
+    setVal(macroSharpSlider, st.macro.sharp);
+    setVal(macroFamTwistSlider, st.macro.famTwist);
+    setVal(macroBaseFadeSlider, st.macro.baseFade);
+    setVal(macroRimFadeSlider, st.macro.rimFade);
+    setVal(macroCrossSelect, st.macro.cross);
+    setVal(macroSquarenessSlider, st.macro.squareness);
+    setVal(macroSidesSlider, st.macro.sides);
+    setVal(macroRoundingSlider, st.macro.rounding);
+    setVal(macroCrossDepthSlider, st.macro.crossDepth);
+    setVal(macroGlobalTwistSlider, st.macro.globalTwist);
+    setVal(macroTwistCurveSelect, st.macro.twistCurve);
+    renderMacroVariationButtons(parseInt(macroFamilySelect.value, 10) || 0);
+  }
+  if (st.wall) {
+    setVal(wallThicknessSlider, st.wall.thickness);
+    setVal(resampleSlider, st.wall.resample);
+    setChk(doubleWallToggle, st.wall.doubleEnabled);
+    setVal(doubleWallThicknessSlider, st.wall.doubleThickness);
+    setVal(doubleWallWavesSlider, st.wall.doubleWaves);
+    setChk(doubleWallAltToggle, st.wall.doubleAlt);
+  }
+  if (st.bottom) {
+    activeBottomMode = Number(st.bottom.mode) || 0;
+    document.querySelectorAll("[data-bottom-mode]").forEach((b) => {
+      const active = parseInt(b.dataset.bottomMode, 10) === activeBottomMode;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    setVal(document.getElementById("bottom-thickness-slider"), st.bottom.thickness);
+    setVal(document.getElementById("bottom-hole-slider"), st.bottom.hole);
+  }
+  if (st.assembly) {
+    setChk(assemblyEnableToggle, st.assembly.enabled);
+    setVal(assemblySocketSelect, st.assembly.socket);
+    setVal(assemblyCordSelect, st.assembly.cord);
+    setVal(assemblyJointSelect, st.assembly.joint);
+    setVal(assemblyTolSlider, st.assembly.tol);
+    setVal(assemblyHeightSlider, st.assembly.height);
+    setChk(assemblyCanopyToggle, st.assembly.canopy);
+    setVal(assemblyExplodeSlider, st.assembly.explode);
+  }
+  if (st.surface) {
+    setVal(colorAPicker, st.surface.colorA);
+    setVal(colorBPicker, st.surface.colorB);
+    beadMaterialA.color.set(colorAPicker.value);
+    beadMaterialB.color.set(colorBPicker.value);
+    matLineA.color.set(colorAPicker.value);
+    matLineB.color.set(colorBPicker.value);
+    if (st.surface.finishA) applyMaterialSelection("a", st.surface.finishA, false);
+    if (st.surface.finishB) applyMaterialSelection("b", st.surface.finishB, false);
+    activeProceduralKind = Number(st.surface.proceduralKind ?? 0);
+    setVal(texScaleSlider, st.surface.scale);
+    setVal(texSeedSlider, st.surface.seed);
+    setVal(texRibSlider, st.surface.rib);
+    document.querySelectorAll("[data-pattern]").forEach((b) => {
+      b.classList.toggle("active-pattern", parseInt(b.dataset.pattern, 10) === activeProceduralKind);
+    });
+    if (engine) {
+      engine.set_procedural_texture(
+        activeProceduralKind,
+        parseFloat(texScaleSlider.value),
+        parseInt(texSeedSlider.value, 10),
+        parseFloat(texRibSlider.value)
+      );
+      renderEngineTextureThumbnail();
+    }
+    setVal(projectionSelect, st.surface.projection);
+    setVal(stepDepthSlider, st.surface.stepDepth);
+    setVal(contrastSlider, st.surface.contrast);
+    setVal(repeatXSlider, st.surface.repeatX);
+    setVal(microSelect, st.surface.micro);
+    setVal(microAmpSlider, st.surface.microAmp);
+    setChk(invertToggle, st.surface.invert);
+    setChk(perfEnableToggle, st.surface.perfEnabled);
+    setVal(perfThreshSlider, st.surface.perfThresh);
+    setVal(perfBaseSlider, st.surface.perfBase);
+    setVal(perfRimSlider, st.surface.perfRim);
+  }
+  if (st.weave) {
+    setChk(weaveEnableToggle, st.weave.enabled);
+    setVal(weavePatternSelect, st.weave.pattern);
+    setVal(weaveFreqSlider, st.weave.freq);
+    setVal(weaveAmpSlider, st.weave.amp);
+    setVal(weaveCrestFlow, st.weave.crestFlow);
+    setVal(weaveValleyFlow, st.weave.valleyFlow);
+    setVal(weaveZAmpSlider, st.weave.zAmp);
+    setChk(weaveDroopToggle, st.weave.droopEnabled);
+    setVal(weaveDroopSlider, st.weave.droopStrength);
+    setVal(weaveDipSlider, st.weave.dip);
+    setVal(weaveFootShiftSlider, st.weave.footShift);
+    setChk(weaveExplicitSpeedToggle, st.weave.explicitSpeed);
+    setVal(weaveWallSpeedSlider, st.weave.wallSpeed);
+    setVal(weaveRidgeSpeedSlider, st.weave.ridgeSpeed);
+    setVal(weaveOverhangSpeedSlider, st.weave.overhangSpeed);
+  }
+  if (st.sculpt) {
+    setVal(npAmpSlider, st.sculpt.npAmp);
+    setVal(npFreqSlider, st.sculpt.npFreq);
+    setVal(npTwistSlider, st.sculpt.npTwist);
+    setVal(patNPtsSlider, st.sculpt.patNPts);
+    setVal(patNLayersSlider, st.sculpt.patNLayers);
+    setVal(patSpiralSlider, st.sculpt.patSpiral);
+    setVal(patPushSlider, st.sculpt.patPush);
+    setVal(patWidthSlider, st.sculpt.patWidth);
+    setChk(cageEnableToggle, st.sculpt.cageEnabled);
+    setVal(cageSmoothSlider, st.sculpt.cageSmooth);
+    cageOffsets.fill(0);
+    if (Array.isArray(st.sculpt.cageOffsets)) {
+      for (let i = 0; i < Math.min(cageOffsets.length, st.sculpt.cageOffsets.length); i++) {
+        cageOffsets[i] = Number(st.sculpt.cageOffsets[i]) || 0;
+      }
+    }
+  }
+  if (st.print) {
+    setVal(nozzleSelect, st.print.nozzle);
+    setVal(layerHeightSlider, st.print.layerHeight);
+    setVal(seamTuckSlider, st.print.seamTuck);
+    setVal(qualityPresetSelect, st.print.preset);
+    setVal(qualitySpeedSlider, st.print.speed);
+    setVal(qualityAccelSlider, st.print.accel);
+    setVal(qualityPrimeTailSlider, st.print.primeTail);
+    setVal(qualityPostSwapSlider, st.print.postSwap);
+    setChk(coolTurboToggle, st.print.turbo);
+    setVal(coolP1Slider, st.print.p1);
+    setVal(coolP2Slider, st.print.p2);
+    setVal(coolFirstLayersSlider, st.print.offLayers);
+    setChk(coolOverhangBoostToggle, st.print.overhangBoost);
+    setVal(coolOverhangDegSlider, st.print.overhangDeg);
+    setVal(coolSlowdownSlider, st.print.slowdown);
+    setVal(coolMinLayerTimeSlider, st.print.minLayerTime);
+    if (coolMinLayerTimeValue) coolMinLayerTimeValue.textContent = `${Math.round(parseFloat(coolMinLayerTimeSlider.value || "6"))}s`;
+    if (engine && typeof engine.set_min_layer_time_sec === "function") {
+      engine.set_min_layer_time_sec(parseFloat(coolMinLayerTimeSlider?.value || "6"));
+    }
+  }
+
+  syncCoolingConfigToWasm();
+  syncPrintQualityToWasm();
+  syncMacroShapeParamsToWasm();
+  syncCageParamsToWasm();
+  syncBottomConfigToWasm();
+  syncDoubleWavyWallToWasm();
+  syncWeaveParamsToWasm();
+  syncLampAssemblyToWasm();
+
+  if (profileEditor && Array.isArray(st.profilePoints) && st.profilePoints.length >= 4) {
+    profileEditor.setFlatControlPoints(st.profilePoints, false);
+    rebuildVesselFromEditor(profileEditor.getFlatControlPoints());
+  } else {
+    runSlice();
+  }
+  syncUiChrome();
+}
+
+function buildSlicerSnapshotForNote() {
+  const tel = lastTelemetryObj || {};
+  const totalG = ((tel.tool_a_grams || 0) + (tel.tool_b_grams || 0)).toFixed(1);
+  const timeStr = tel.total_time_sec > 0 ? formatDurationSec(tel.total_time_sec) : "—";
+  const costStr = telCostEl?.textContent || "—";
+  const wallStr = doubleWallToggle?.checked
+    ? `DoubleWavy ${doubleWallThicknessSlider.value}mm`
+    : `${wallThicknessSlider.value}mm`;
+  return {
+    nozzle: `${nozzleSelect.value}mm`,
+    layerHeight: `${layerHeightSlider.value}mm`,
+    wall: wallStr,
+    materials: `A:${finishASelect.value} / B:${finishBSelect.value}`,
+    speed: `${qualitySpeedSlider.value}mm/s (${qualityAccelSlider.value}mm/s²)`,
+    cooling: `P1 ${coolP1Slider.value}% / P2 ${coolP2Slider.value}%${coolTurboToggle.checked ? " Turbo" : ""}`,
+    estTime: timeStr,
+    estGrams: `${totalG}g`,
+    estCost: costStr,
+    overhang: `${(tel.max_overhang_deg || 0).toFixed(1)}°${isPieceFlipped ? " (Flipped)" : ""}`,
+  };
+}
+
+function formatNoteParamsSummary(snap) {
+  if (!snap) return "—";
+  return `Nozzle ${snap.nozzle} · LH ${snap.layerHeight} · Wall ${snap.wall}\n${snap.materials} · ${snap.speed}\nCooling ${snap.cooling} · Ov ${snap.overhang} · ${snap.estTime} / ${snap.estGrams} (${snap.estCost})`;
+}
+
+async function renderLocalLibraryLists() {
+  if (libProjectsList) {
+    const projects = await listProjects();
+    libProjectsList.innerHTML = "";
+    if (projects.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "lib-empty";
+      empty.textContent = t("lib.emptyProjects");
+      libProjectsList.appendChild(empty);
+    } else {
+      for (const proj of projects) {
+        const card = document.createElement("div");
+        card.className = "lib-item-card";
+        const dateStr = new Date(proj.updatedAt || proj.createdAt || Date.now()).toLocaleString();
+        const head = document.createElement("div");
+        head.className = "lib-item-head";
+        const title = document.createElement("span");
+        title.className = "lib-item-title";
+        title.textContent = proj.name || "Untitled";
+        const meta = document.createElement("span");
+        meta.className = "lib-item-meta mono";
+        meta.textContent = proj.metaSummary || dateStr;
+        head.append(title, meta);
+
+        const actions = document.createElement("div");
+        actions.className = "lib-item-actions";
+        const mkBtn = (label, onClick, accent = false) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = accent ? "mini-btn accent-mini-btn" : "mini-btn";
+          b.textContent = label;
+          b.addEventListener("click", onClick);
+          return b;
+        };
+        actions.append(
+          mkBtn(t("lib.load"), () => {
+            restoreProjectSnapshot(proj.state);
+            libraryModal?.classList.add("hidden");
+            appendLog(`Loaded local project "${proj.name}"`);
+          }, true),
+          mkBtn(t("lib.copy"), async () => {
+            await duplicateProject(proj.id, t("lib.copySuffix"));
+            await renderLocalLibraryLists();
+          }),
+          mkBtn(t("lib.json"), () => {
+            const blob = new Blob([JSON.stringify(proj, null, 2)], { type: "application/json" });
+            const safe = (proj.name || "project").replace(/[^A-Za-z0-9_\u4e00-\u9fff-]+/g, "_");
+            triggerDownload(blob, `${safe}.json`);
+          }),
+          mkBtn(t("lib.delete"), async () => {
+            await deleteProject(proj.id);
+            await renderLocalLibraryLists();
+          })
+        );
+        card.append(head, actions);
+        libProjectsList.appendChild(card);
+      }
+    }
+  }
+
+  if (libNotesList) {
+    const notes = await listNotes();
+    libNotesList.innerHTML = "";
+    if (notes.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "lib-empty";
+      empty.textContent = t("lib.emptyNotes");
+      libNotesList.appendChild(empty);
+    } else {
+      for (const note of notes) {
+        const card = document.createElement("div");
+        card.className = "lib-item-card";
+        const head = document.createElement("div");
+        head.className = "lib-item-head";
+        const title = document.createElement("span");
+        title.className = "lib-item-title";
+        const stars = "★".repeat(Math.max(1, Math.min(5, Number(note.rating) || 5)));
+        title.textContent = `${note.title || "Print Note"} · ${stars}`;
+        const dateEl = document.createElement("span");
+        dateEl.className = "lib-item-meta mono";
+        dateEl.textContent = new Date(note.createdAt || Date.now()).toLocaleDateString();
+        head.append(title, dateEl);
+
+        const paramsEl = document.createElement("div");
+        paramsEl.className = "note-params-box mono";
+        paramsEl.textContent = formatNoteParamsSummary(note.params);
+
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "lib-item-body";
+        bodyEl.textContent = note.text || "";
+
+        const actions = document.createElement("div");
+        actions.className = "lib-item-actions";
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "mini-btn";
+        delBtn.textContent = t("lib.delete");
+        delBtn.addEventListener("click", async () => {
+          await deleteNote(note.id);
+          await renderLocalLibraryLists();
+        });
+        actions.appendChild(delBtn);
+
+        card.append(head, paramsEl);
+        if (note.text) card.appendChild(bodyEl);
+        card.appendChild(actions);
+        libNotesList.appendChild(card);
+      }
+    }
+  }
+}
+
+function initPhaseDControls() {
+  [
+    assemblyEnableToggle,
+    assemblySocketSelect,
+    assemblyCordSelect,
+    assemblyJointSelect,
+    assemblyCanopyToggle,
+  ].forEach((el) => {
+    el?.addEventListener("change", syncLampAssemblyToWasm);
+  });
+  [assemblyTolSlider, assemblyHeightSlider].forEach((el) => {
+    el?.addEventListener("input", syncLampAssemblyToWasm);
+  });
+  assemblyExplodeSlider?.addEventListener("input", applyAssemblyExplodeAndVisibility);
+  assemblyViewAssembledBtn?.addEventListener("click", () => {
+    if (assemblyExplodeSlider) assemblyExplodeSlider.value = "0";
+    applyAssemblyExplodeAndVisibility();
+  });
+  assemblyViewExplodedBtn?.addEventListener("click", () => {
+    if (assemblyExplodeSlider) assemblyExplodeSlider.value = "100";
+    applyAssemblyExplodeAndVisibility();
+  });
+  [assemblyShowBaseToggle, assemblyShowCanopyToggle].forEach((el) => {
+    el?.addEventListener("change", applyAssemblyExplodeAndVisibility);
+  });
+  exportBaseStlBtn?.addEventListener("click", () => handleExportAssemblyPart(0, "stl"));
+  exportBase3mfBtn?.addEventListener("click", () => handleExportAssemblyPart(0, "3mf"));
+  exportCanopyStlBtn?.addEventListener("click", () => handleExportAssemblyPart(1, "stl"));
+  exportCanopy3mfBtn?.addEventListener("click", () => handleExportAssemblyPart(1, "3mf"));
+
+  // Local Library & Print Notes Modal
+  const openLibModal = async (tab = "projects") => {
+    libraryModal?.classList.remove("hidden");
+    const isNotes = tab === "notes";
+    libTabProjects?.classList.toggle("active", !isNotes);
+    libTabProjects?.setAttribute("aria-selected", !isNotes ? "true" : "false");
+    libTabNotes?.classList.toggle("active", isNotes);
+    libTabNotes?.setAttribute("aria-selected", isNotes ? "true" : "false");
+    libPanelProjects?.classList.toggle("hidden", isNotes);
+    libPanelNotes?.classList.toggle("hidden", !isNotes);
+    if (!pulledNoteSnapshot) {
+      pulledNoteSnapshot = buildSlicerSnapshotForNote();
+      if (noteParamsPreview) noteParamsPreview.textContent = formatNoteParamsSummary(pulledNoteSnapshot);
+    }
+    await renderLocalLibraryLists();
+  };
+
+  libraryModalBtn?.addEventListener("click", () => openLibModal("projects"));
+  libraryCloseBtn?.addEventListener("click", () => libraryModal?.classList.add("hidden"));
+  libraryModal?.addEventListener("click", (evt) => {
+    if (evt.target === libraryModal) libraryModal.classList.add("hidden");
+  });
+  libTabProjects?.addEventListener("click", () => openLibModal("projects"));
+  libTabNotes?.addEventListener("click", () => openLibModal("notes"));
+
+  libSaveProjectBtn?.addEventListener("click", async () => {
+    const rawName = (libProjectNameInput?.value || "").trim();
+    const defaultTitle = document.getElementById("brand-family-title")?.textContent || "Untitled";
+    const name = rawName || `${defaultTitle} ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    const [bx, by, bz] = latestBoundsMm;
+    const metaSummary = `${bx.toFixed(0)}×${by.toFixed(0)}×${bz.toFixed(0)}mm · ${nozzleSelect.value}mm`;
+    await saveProject({ name, metaSummary, state: captureProjectSnapshot() });
+    if (libProjectNameInput) libProjectNameInput.value = "";
+    await renderLocalLibraryLists();
+    appendLog(`Saved project "${name}" to local IndexedDB Library`);
+  });
+
+  if (libImportJsonLabel && libImportJsonInput) {
+    bindKeyboardFileTrigger(libImportJsonLabel, libImportJsonInput);
+  }
+  libImportJsonInput?.addEventListener("change", async (evt) => {
+    const file = evt.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = await importProjectsFromJson(text);
+      await renderLocalLibraryLists();
+      appendLog(`Imported ${imported.length} project(s) from ${file.name}`);
+    } catch (err) {
+      appendLog(`Project JSON import failed: ${err}`);
+    } finally {
+      libImportJsonInput.value = "";
+    }
+  });
+
+  libExportAllBtn?.addEventListener("click", async () => {
+    const projects = await listProjects();
+    const blob = new Blob([JSON.stringify({ version: 1, projects }, null, 2)], {
+      type: "application/json",
+    });
+    triggerDownload(blob, "halftone_sculpt_library_backup.json");
+    appendLog(`Exported ${projects.length} local project(s) backup JSON`);
+  });
+
+  notePullSlicerBtn?.addEventListener("click", () => {
+    pulledNoteSnapshot = buildSlicerSnapshotForNote();
+    if (noteParamsPreview) noteParamsPreview.textContent = formatNoteParamsSummary(pulledNoteSnapshot);
+    if (noteTitleInput && !noteTitleInput.value.trim()) {
+      noteTitleInput.value = document.getElementById("brand-family-title")?.textContent || "Lamp Test";
+    }
+  });
+
+  noteSaveBtn?.addEventListener("click", async () => {
+    const params = pulledNoteSnapshot || buildSlicerSnapshotForNote();
+    const title =
+      (noteTitleInput?.value || "").trim() ||
+      document.getElementById("brand-family-title")?.textContent ||
+      "Print Note";
+    const text = (noteTextInput?.value || "").trim();
+    const rating = parseInt(noteRatingSelect?.value || "5", 10);
+    await saveNote({ title, rating, text, params });
+    if (noteTextInput) noteTextInput.value = "";
+    await renderLocalLibraryLists();
+    appendLog(`Saved print note "${title}" to local IndexedDB`);
+  });
+
+  noteExportBtn?.addEventListener("click", async () => {
+    const notes = await listNotes();
+    const blob = new Blob([JSON.stringify({ version: 1, notes }, null, 2)], {
+      type: "application/json",
+    });
+    triggerDownload(blob, "halftone_sculpt_print_notes.json");
+    appendLog(`Exported ${notes.length} print note(s) JSON`);
+  });
+
+  window.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && libraryModal && !libraryModal.classList.contains("hidden")) {
+      libraryModal.classList.add("hidden");
+    }
+  });
+}
+
 function updateBaseMeshVisual(positions, normals) {
   if (baseMeshObject) {
     scene.remove(baseMeshObject);
@@ -1480,6 +2229,7 @@ function refreshDualColorMeshes(summary) {
   refreshDiagnosticsAndScrubberBuffers();
   applyDiagnosticColoring();
   applyScrubberDrawRange();
+  refreshAssemblyMeshesFromWasm();
 
   fullMeshDirty = false;
   updateTelemetry(summary);
@@ -4043,6 +4793,7 @@ function refreshLanguageUi() {
   renderDiagnosticsLegend();
   renderCostEstimate();
   renderSuggestIdealBanner();
+  renderAssemblySummaryLine();
   syncFlipButtonsUi();
   if (layerSimToggleBtn) {
     layerSimToggleBtn.textContent = scrubberOpen ? t("diag.layerSimActive") : t("diag.layerSim");
@@ -4337,6 +5088,15 @@ function updateSliderReadoutImmediate(rangeEl, readoutEl) {
       break;
     case "cool-overhang-deg-slider":
       readoutEl.textContent = `${Math.round(v)}°`;
+      break;
+    case "assembly-tol-slider":
+      readoutEl.textContent = `${v.toFixed(2)}mm`;
+      break;
+    case "assembly-height-slider":
+      readoutEl.textContent = `${Math.round(v)}mm`;
+      break;
+    case "assembly-explode-slider":
+      readoutEl.textContent = `${Math.round(v)}%`;
       break;
     case "cool-min-layer-time-slider":
       readoutEl.textContent = `${Math.round(v)}s`;
@@ -4656,7 +5416,7 @@ async function bootstrap() {
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase9_c",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase9_d",
         import.meta.url
       ),
     });
@@ -4680,6 +5440,7 @@ async function bootstrap() {
     initGcodeTemplates();
     initPhaseAControls();
     initPhaseCControls();
+    initPhaseDControls();
     engine.set_procedural_texture(0, 4, 42, 0.16);
     renderEngineTextureThumbnail();
     syncRepeatXStep();

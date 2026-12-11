@@ -1,3 +1,4 @@
+mod assembly;
 mod bottom_floor;
 mod calibration;
 mod coupon;
@@ -17,6 +18,10 @@ mod transmittance;
 mod types;
 mod vessel;
 
+use assembly::{
+    build_lamp_assembly, export_solid_binary_stl, CordChannelSize, JointFitMode,
+    LampAssemblyConfig, LampAssemblyResult, LampSocketStandard,
+};
 use bottom_floor::{generate_bottom_floor, BottomConfig, BottomMode};
 use calibration::CalibrationProfile;
 use coupon::build_calibration_coupon;
@@ -92,6 +97,8 @@ pub struct StudioEngine {
     cage_params: CageParams,
     perforation_params: PerforationParams,
     bottom_config: BottomConfig,
+    assembly_config: LampAssemblyConfig,
+    assembly_result: LampAssemblyResult,
     bottom_ir: ToolpathIR,
     bottom_hole_effective_mm: f32,
     bottom_hole_clamped: bool,
@@ -152,6 +159,8 @@ impl StudioEngine {
             cage_params: CageParams::default(),
             perforation_params: PerforationParams::default(),
             bottom_config: BottomConfig::default(),
+            assembly_config: LampAssemblyConfig::default(),
+            assembly_result: LampAssemblyResult::default(),
             bottom_ir: ToolpathIR::default(),
             bottom_hole_effective_mm: 0.0,
             bottom_hole_clamped: false,
@@ -357,6 +366,79 @@ impl StudioEngine {
             thickness_mm: thickness_mm.clamp(0.6, 4.0),
             hole_diameter_mm: hole_diameter_mm.clamp(8.0, 120.0),
         };
+    }
+
+    /// Phase D: Configures multi-part lamp hardware assembly (E27 / E14 / Kit LED 001 socket,
+    /// rear cord exit channel, Male/Female shade fit collar, and optional ceiling rose canopy).
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_lamp_assembly_config(
+        &mut self,
+        enabled: bool,
+        socket_mode: u8,
+        cord_mode: u8,
+        joint_mode: u8,
+        joint_tolerance_mm: f32,
+        base_height_mm: f32,
+        ceiling_rose_enabled: bool,
+    ) -> Result<JsValue, JsValue> {
+        self.assembly_config = LampAssemblyConfig {
+            enabled,
+            socket: LampSocketStandard::from_u8(socket_mode),
+            cord: CordChannelSize::from_u8(cord_mode),
+            joint_mode: JointFitMode::from_u8(joint_mode),
+            joint_tolerance_mm: joint_tolerance_mm.clamp(0.10, 0.60),
+            base_height_mm: base_height_mm.clamp(16.0, 60.0),
+            ceiling_rose_enabled,
+        };
+        self.recompute_lamp_assembly();
+        self.get_assembly_summary()
+    }
+
+    pub fn get_assembly_summary(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.assembly_result.summary)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    pub fn get_assembly_base_positions(&self) -> Vec<f32> {
+        self.assembly_result.base_mesh.positions.clone()
+    }
+    pub fn get_assembly_base_normals(&self) -> Vec<f32> {
+        self.assembly_result.base_mesh.normals.clone()
+    }
+    pub fn get_assembly_base_indices(&self) -> Vec<u32> {
+        self.assembly_result.base_mesh.indices.clone()
+    }
+
+    pub fn get_assembly_canopy_positions(&self) -> Vec<f32> {
+        self.assembly_result.ceiling_rose_mesh.positions.clone()
+    }
+    pub fn get_assembly_canopy_normals(&self) -> Vec<f32> {
+        self.assembly_result.ceiling_rose_mesh.normals.clone()
+    }
+    pub fn get_assembly_canopy_indices(&self) -> Vec<u32> {
+        self.assembly_result.ceiling_rose_mesh.indices.clone()
+    }
+
+    /// Exports a single lamp hardware part (`0 = LampBase`, `1 = CeilingRose`) as Binary `.STL`.
+    pub fn export_assembly_part_stl(&self, part_id: u8) -> Result<Vec<u8>, JsValue> {
+        let (mesh, label) = match part_id {
+            1 => (&self.assembly_result.ceiling_rose_mesh, "HalftoneSculpt_CeilingRose"),
+            _ => (&self.assembly_result.base_mesh, "HalftoneSculpt_LampBase"),
+        };
+        export_solid_binary_stl(mesh, label).map_err(Into::into)
+    }
+
+    /// Exports a single lamp hardware part (`0 = LampBase`, `1 = CeilingRose`) as Bambu Studio `.3MF`.
+    pub fn export_assembly_part_3mf(
+        &self,
+        part_id: u8,
+        color_hex: &str,
+    ) -> Result<Vec<u8>, JsValue> {
+        let mesh = match part_id {
+            1 => &self.assembly_result.ceiling_rose_mesh,
+            _ => &self.assembly_result.base_mesh,
+        };
+        export_dual_color_3mf(mesh, &SolidMesh::default(), color_hex, color_hex).map_err(Into::into)
     }
 
     /// Configures Dual-Color Weave / Knit toolpath IR parameters (Phase 8.1).
@@ -1020,6 +1102,7 @@ impl StudioEngine {
         self.solid_b.sort_triangles_by_layer(total_layers);
         self.rebuild_line_caches(total_layers);
         self.rebuild_clay_proxy_internal(false)?;
+        self.recompute_lamp_assembly();
         self.recompute_transmittance_map();
         self.recompute_print_telemetry();
 
@@ -1295,6 +1378,42 @@ impl StudioEngine {
             &self.calibration.time,
             self.min_layer_time_sec,
         );
+    }
+
+    fn recompute_lamp_assembly(&mut self) {
+        if !self.assembly_config.enabled {
+            self.assembly_result = LampAssemblyResult::default();
+            return;
+        }
+        // Derive active shade's bottom outer radius from layer 0 (or bbox fallback)
+        let mut base_r = 0.0f32;
+        if let Some(first_layer) = self.active_layers.first() {
+            let mut sum = 0.0f32;
+            let mut cnt = 0usize;
+            for c in &first_layer.contours {
+                for p in &c.points {
+                    sum += p.x.hypot(p.y);
+                    cnt += 1;
+                }
+            }
+            if cnt > 0 {
+                base_r = sum / cnt as f32;
+            }
+        }
+        if base_r < 8.0 {
+            let b = self
+                .macro_bounds_mm
+                .or_else(|| self.mesh.as_ref().map(|m| m.bounds_mm))
+                .or(self.imported_gcode_bounds)
+                .unwrap_or([76.0, 76.0, 150.0]);
+            base_r = 0.5 * b[0].max(b[1]);
+        }
+        let eff_wall = if self.double_wall_params.enabled {
+            self.double_wall_params.thickness_mm.max(self.wall_thickness_mm)
+        } else {
+            self.wall_thickness_mm
+        };
+        self.assembly_result = build_lamp_assembly(base_r, eff_wall, self.assembly_config);
     }
 
     fn recompute_transmittance_map(&mut self) {

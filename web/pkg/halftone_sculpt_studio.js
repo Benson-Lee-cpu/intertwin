@@ -79,6 +79,38 @@ export class StudioEngine {
         return v3;
     }
     /**
+     * Exports a single lamp hardware part (`0 = LampBase`, `1 = CeilingRose`) as Bambu Studio `.3MF`.
+     * @param {number} part_id
+     * @param {string} color_hex
+     * @returns {Uint8Array}
+     */
+    export_assembly_part_3mf(part_id, color_hex) {
+        const val2 = +part_id;
+        const ptr0 = passStringToWasm0(color_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.studioengine_export_assembly_part_3mf(this.__wbg_ptr, val2, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v3;
+    }
+    /**
+     * Exports a single lamp hardware part (`0 = LampBase`, `1 = CeilingRose`) as Binary `.STL`.
+     * @param {number} part_id
+     * @returns {Uint8Array}
+     */
+    export_assembly_part_stl(part_id) {
+        const ret = wasm.studioengine_export_assembly_part_stl(this.__wbg_ptr, part_id);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
      * Branch B: Exports unified `ToolpathIR` directly to Bambu Lab X2D dual-extruder `.gcode`
      * with default X2D Start / Toolchange / End templates.
      * @returns {string}
@@ -140,6 +172,70 @@ export class StudioEngine {
         } finally {
             wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
         }
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    get_assembly_base_indices() {
+        const ret = wasm.studioengine_get_assembly_base_indices(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_assembly_base_normals() {
+        const ret = wasm.studioengine_get_assembly_base_normals(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_assembly_base_positions() {
+        const ret = wasm.studioengine_get_assembly_base_positions(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    get_assembly_canopy_indices() {
+        const ret = wasm.studioengine_get_assembly_canopy_indices(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_assembly_canopy_normals() {
+        const ret = wasm.studioengine_get_assembly_canopy_normals(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_assembly_canopy_positions() {
+        const ret = wasm.studioengine_get_assembly_canopy_positions(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {any}
+     */
+    get_assembly_summary() {
+        const ret = wasm.studioengine_get_assembly_summary(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
     }
     /**
      * Returns the active empirical `CalibrationProfile` (time, toolchange, and optical constants).
@@ -700,6 +796,25 @@ export class StudioEngine {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * Phase D: Configures multi-part lamp hardware assembly (E27 / E14 / Kit LED 001 socket,
+     * rear cord exit channel, Male/Female shade fit collar, and optional ceiling rose canopy).
+     * @param {boolean} enabled
+     * @param {number} socket_mode
+     * @param {number} cord_mode
+     * @param {number} joint_mode
+     * @param {number} joint_tolerance_mm
+     * @param {number} base_height_mm
+     * @param {boolean} ceiling_rose_enabled
+     * @returns {any}
+     */
+    set_lamp_assembly_config(enabled, socket_mode, cord_mode, joint_mode, joint_tolerance_mm, base_height_mm, ceiling_rose_enabled) {
+        const ret = wasm.studioengine_set_lamp_assembly_config(this.__wbg_ptr, enabled, socket_mode, cord_mode, joint_mode, joint_tolerance_mm, base_height_mm, ceiling_rose_enabled);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
     }
     /**
      * Updates Lit Mode filament colors & translucencies and regenerates the `256 x 128`

@@ -8,8 +8,17 @@ export const studioengine_apply_halftone_and_solidify: (a: number, b: number, c:
 export const studioengine_brush_stamp_count: (a: number) => number;
 export const studioengine_clear_brush_stamps: (a: number) => void;
 export const studioengine_export_3mf: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+export const studioengine_export_assembly_part_3mf: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const studioengine_export_assembly_part_stl: (a: number, b: number) => [number, number, number, number];
 export const studioengine_export_gcode: (a: number) => [number, number, number, number];
 export const studioengine_export_gcode_with_templates: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+export const studioengine_get_assembly_base_indices: (a: number) => [number, number];
+export const studioengine_get_assembly_base_normals: (a: number) => [number, number];
+export const studioengine_get_assembly_base_positions: (a: number) => [number, number];
+export const studioengine_get_assembly_canopy_indices: (a: number) => [number, number];
+export const studioengine_get_assembly_canopy_normals: (a: number) => [number, number];
+export const studioengine_get_assembly_canopy_positions: (a: number) => [number, number];
+export const studioengine_get_assembly_summary: (a: number) => [number, number, number];
 export const studioengine_get_calibration_profile: (a: number) => [number, number, number];
 export const studioengine_get_clay_colors: (a: number) => [number, number];
 export const studioengine_get_clay_indices: (a: number) => [number, number];
@@ -59,6 +68,7 @@ export const studioengine_set_double_wavy_wall: (a: number, b: number, c: number
 export const studioengine_set_filament_materials: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
 export const studioengine_set_flip_upside_down: (a: number, b: number) => number;
 export const studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+export const studioengine_set_lamp_assembly_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
 export const studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const studioengine_set_macro_cross_advanced: (a: number, b: number, c: number) => void;
 export const studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;

@@ -228,6 +228,22 @@ export class ProfileEditor {
     this.emitChange();
   }
 
+  setFlatControlPoints(flatRz, emit = true) {
+    if (!flatRz || flatRz.length < 4) return;
+    const pts = [];
+    for (let i = 0; i + 1 < flatRz.length; i += 2) {
+      pts.push({
+        r: round1(clamp(Number(flatRz[i]) || 30, MIN_R_MM, MAX_R_MM)),
+        z: i === 0 ? 0 : round1(clamp(Number(flatRz[i + 1]) || 0, 0, MAX_Z_MM)),
+      });
+    }
+    if (pts.length < 2) return;
+    this.points = pts;
+    this.normalizePointsPreservingSelection();
+    this.draw();
+    if (emit) this.emitChange();
+  }
+
   getSortedPoints() {
     return [...this.points].sort((a, b) => a.z - b.z);
   }
