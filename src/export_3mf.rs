@@ -368,6 +368,8 @@ mod tests {
             ],
             normals: vec![0.0; 9],
             indices: vec![0, 1, 2],
+            optical_thickness: vec![1.2; 3],
+            ..SolidMesh::default()
         };
         let solid_b = SolidMesh {
             positions: vec![
@@ -377,6 +379,8 @@ mod tests {
             ],
             normals: vec![0.0; 9],
             indices: vec![0, 1, 2],
+            optical_thickness: vec![1.2; 3],
+            ..SolidMesh::default()
         };
 
         let bytes = export_dual_color_3mf(&solid_a, &solid_b, "#f0e4d0", "#243447")

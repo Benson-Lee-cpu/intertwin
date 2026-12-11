@@ -172,6 +172,26 @@ impl TriangleMesh {
             || self.bounds_mm[2] > X2D_MAX_Z_MM
     }
 
+    /// Returns a 180° upside-down copy rotated around the X axis `(x, -y, max_z - z)`,
+    /// preserving right-handed triangle winding, outward normals, centered XY, and `min_z = 0`.
+    pub fn flipped_upside_down(&self) -> Self {
+        let max_z = self.bounds_mm[2];
+        let flip_v = |v: Vec3| Vec3::new(v.x, -v.y, (max_z - v.z).max(0.0));
+        let triangles = self
+            .triangles
+            .iter()
+            .map(|tri| Triangle {
+                v0: flip_v(tri.v0),
+                v1: flip_v(tri.v1),
+                v2: flip_v(tri.v2),
+            })
+            .collect();
+        Self {
+            triangles,
+            bounds_mm: self.bounds_mm,
+        }
+    }
+
     /// Flat `[x, y, z, ...]` vertex buffer for Three.js `BufferGeometry`.
     pub fn flat_positions(&self) -> Vec<f32> {
         let mut out = Vec::with_capacity(self.triangles.len() * 9);
@@ -209,6 +229,8 @@ pub struct SlicePoint {
     pub ny: f32,
     #[allow(dead_code)]
     pub width_mm: f32,
+    /// Additional effective optical thickness (mm) from macro ribs, halftone step-depth, and slope path.
+    pub extra_depth_mm: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -233,6 +255,15 @@ pub struct SolidMesh {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
     pub indices: Vec<u32>,
+    /// Per-vertex effective optical path thickness `d_eff` in mm (`len == positions.len() / 3`),
+    /// coupled with macro ribs, halftone step-depth, and local wall slope `1 / max(cos(alpha), 0.35)`.
+    pub optical_thickness: Vec<f32>,
+    /// Per-vertex layer index (`0..total_layers`) used for O(1) GPU Layer Scrubber draw-range slicing.
+    pub vertex_layers: Vec<u32>,
+    /// Per-vertex index into `ToolpathIR::segments` (`u32::MAX` if unmapped) for Speed/Slowdown coloring.
+    pub vertex_seg_indices: Vec<u32>,
+    /// Cumulative triangle-index count at the end of each layer `0..total_layers` after `sort_triangles_by_layer`.
+    pub layer_index_ends: Vec<u32>,
 }
 
 impl SolidMesh {
@@ -241,11 +272,83 @@ impl SolidMesh {
         if other.indices.is_empty() {
             return;
         }
-        let base_vertex = (self.positions.len() / 3) as u32;
+        let cur_verts = self.positions.len() / 3;
+        if self.optical_thickness.len() < cur_verts {
+            self.optical_thickness.resize(cur_verts, 1.2);
+        }
+        if self.vertex_layers.len() < cur_verts {
+            self.vertex_layers.resize(cur_verts, 0);
+        }
+        if self.vertex_seg_indices.len() < cur_verts {
+            self.vertex_seg_indices.resize(cur_verts, u32::MAX);
+        }
+        let base_vertex = cur_verts as u32;
         self.positions.extend_from_slice(&other.positions);
         self.normals.extend_from_slice(&other.normals);
+        let other_verts = other.positions.len() / 3;
+        if other.optical_thickness.len() == other_verts {
+            self.optical_thickness.extend_from_slice(&other.optical_thickness);
+        } else {
+            self.optical_thickness
+                .extend(std::iter::repeat_n(1.2, other_verts));
+        }
+        if other.vertex_layers.len() == other_verts {
+            self.vertex_layers.extend_from_slice(&other.vertex_layers);
+        } else {
+            self.vertex_layers.extend(std::iter::repeat_n(0, other_verts));
+        }
+        if other.vertex_seg_indices.len() == other_verts {
+            self.vertex_seg_indices.extend_from_slice(&other.vertex_seg_indices);
+        } else {
+            self.vertex_seg_indices
+                .extend(std::iter::repeat_n(u32::MAX, other_verts));
+        }
         self.indices
             .extend(other.indices.iter().map(|&idx| idx + base_vertex));
+        self.layer_index_ends.clear();
+    }
+
+    /// Reorders triangle index triplets in monotonically increasing `vertex_layers` order
+    /// using an O(T + L) counting sort and fills `layer_index_ends` for 60fps `setDrawRange` scrubbing.
+    pub fn sort_triangles_by_layer(&mut self, total_layers: usize) {
+        let layers = total_layers.max(1);
+        if self.indices.is_empty() {
+            self.layer_index_ends = vec![0u32; layers];
+            return;
+        }
+        let vert_count = self.positions.len() / 3;
+        if self.vertex_layers.len() != vert_count {
+            self.layer_index_ends = vec![self.indices.len() as u32; layers];
+            return;
+        }
+
+        let mut counts = vec![0usize; layers];
+        for tri in self.indices.chunks_exact(3) {
+            let l = (self.vertex_layers[tri[0] as usize] as usize).min(layers - 1);
+            counts[l] += 1;
+        }
+
+        let mut offsets = vec![0usize; layers];
+        let mut ends = Vec::with_capacity(layers);
+        let mut acc = 0usize;
+        for l in 0..layers {
+            offsets[l] = acc;
+            acc += counts[l] * 3;
+            ends.push(acc as u32);
+        }
+
+        let mut sorted = vec![0u32; acc];
+        for tri in self.indices.chunks_exact(3) {
+            let l = (self.vertex_layers[tri[0] as usize] as usize).min(layers - 1);
+            let pos = offsets[l];
+            sorted[pos] = tri[0];
+            sorted[pos + 1] = tri[1];
+            sorted[pos + 2] = tri[2];
+            offsets[l] = pos + 3;
+        }
+
+        self.indices = sorted;
+        self.layer_index_ends = ends;
     }
 }
 
@@ -278,4 +381,5 @@ pub struct SceneSummary {
     pub bottom_hole_effective_mm: f32,
     pub bottom_hole_clamped: bool,
     pub bottom_warning: String,
+    pub flipped_z: bool,
 }

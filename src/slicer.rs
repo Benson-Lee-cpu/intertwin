@@ -298,6 +298,7 @@ fn attach_outward_normals(
                 nx,
                 ny,
                 width_mm,
+                extra_depth_mm: 0.0,
             }
         })
         .collect()

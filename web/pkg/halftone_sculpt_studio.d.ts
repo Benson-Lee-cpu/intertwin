@@ -45,6 +45,15 @@ export class StudioEngine {
      */
     get_clay_positions(): Float32Array;
     /**
+     * Returns Phase A toolpath diagnostics summary & per-layer scrubber metadata.
+     */
+    get_diagnostics_summary(): any;
+    /**
+     * Returns the unified PBR + Beer-Lambert optical profile for any filament key
+     * (`pla_basic`, `petg_translucent`, `matte_pla`, `silk_pla`, `pla_wood`, `pla_cf`, `pa6_cf`).
+     */
+    get_filament_optical_profile(material_key: string): any;
+    /**
      * Returns the active grayscale texture dimensions `[width, height]`.
      */
     get_image_dims(): Uint32Array;
@@ -52,9 +61,25 @@ export class StudioEngine {
      * Returns the active 8-bit grayscale texture bytes for exact thumbnail rendering in JS.
      */
     get_image_luma(): Uint8Array;
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `sliceLinesA` (`2` vertices per segment).
+     */
+    get_line_diag_colors_a(mode: number): Float32Array;
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `sliceLinesB` (`2` vertices per segment).
+     */
+    get_line_diag_colors_b(mode: number): Float32Array;
+    /**
+     * Cumulative line-vertex counts per layer for O(1) Layer Scrubber `setDrawRange` on `sliceLinesA`.
+     */
+    get_line_layer_vertex_ends_a(): Uint32Array;
+    /**
+     * Cumulative line-vertex counts per layer for O(1) Layer Scrubber `setDrawRange` on `sliceLinesB`.
+     */
+    get_line_layer_vertex_ends_b(): Uint32Array;
     get_mesh_normals(): Float32Array;
     /**
-     * Base input mesh buffers.
+     * Base input mesh buffers (respecting `flipped_z` orientation).
      */
     get_mesh_positions(): Float32Array;
     /**
@@ -63,14 +88,33 @@ export class StudioEngine {
      */
     get_print_telemetry(): any;
     /**
-     * Centerline slice buffers (falls back to `ToolpathIR` segments in Weave / Imported G-code modes).
+     * Centerline slice buffers (sorted monotonically by layer for O(1) Layer Scrubber & diagnostics).
      */
     get_slice_segments_a(): Float32Array;
     get_slice_segments_b(): Float32Array;
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `solid_a`.
+     * `mode`: `1 = Speed heatmap`, `2 = Slowdown cause map`.
+     */
+    get_solid_diag_colors_a(mode: number): Float32Array;
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `solid_b`.
+     */
+    get_solid_diag_colors_b(mode: number): Float32Array;
     get_solid_indices_a(): Uint32Array;
     get_solid_indices_b(): Uint32Array;
+    /**
+     * Cumulative triangle-index counts per layer for O(1) Layer Scrubber `setDrawRange` on `solid_a`.
+     */
+    get_solid_layer_index_ends_a(): Uint32Array;
+    /**
+     * Cumulative triangle-index counts per layer for O(1) Layer Scrubber `setDrawRange` on `solid_b`.
+     */
+    get_solid_layer_index_ends_b(): Uint32Array;
     get_solid_normals_a(): Float32Array;
     get_solid_normals_b(): Float32Array;
+    get_solid_optical_thickness_a(): Float32Array;
+    get_solid_optical_thickness_b(): Float32Array;
     /**
      * Solidified Color A (odd layers / T0) geometry buffers.
      */
@@ -88,6 +132,7 @@ export class StudioEngine {
      * `bottom_mode`, `bottom_hole_radius_mm`, `is_cylindrical_compatible`).
      */
     get_transmittance_meta(): any;
+    is_flipped_upside_down(): boolean;
     /**
      * Generates a Bambu Lab X2D 4-zone Step-Depth Calibration Coupon (25% / 40% / 55% / 70% nozzle).
      */
@@ -130,10 +175,19 @@ export class StudioEngine {
      */
     set_cooling_config(turbo_mode: boolean, part_fan_pct: number, aux_fan_pct: number, overhang_boost: boolean, overhang_threshold_deg: number, overhang_slowdown_pct: number, disable_first_layers: number): void;
     /**
+     * Phase B: Configures corrugated interlocking `Double wavy wall` parameters.
+     */
+    set_double_wavy_wall(enabled: boolean, thickness_mm: number, waves_per_turn: number, alternate_phase: boolean): void;
+    /**
      * Updates filament material keys for T0 (Color A) and T1 (Color B) to compute accurate
      * density-based gram weights and per-material optical absorption multipliers.
      */
     set_filament_materials(material_a: string, material_b: string): any;
+    /**
+     * Toggles upside-down 180° print orientation (`Flip the piece`).
+     * Caller should re-slice immediately so overhangs, safety guards, and exports update.
+     */
+    set_flip_upside_down(flipped: boolean): boolean;
     /**
      * Loads an 8-bit grayscale image buffer (`width * height` bytes) for halftone sampling.
      */
@@ -148,6 +202,10 @@ export class StudioEngine {
      * Applied to base contours BEFORE Clay Sculpt, Mural Halftone, Kumiko, and Weave.
      */
     set_macro_shape_params(cross_section_mode: number, squareness: number, polygon_sides: number, polygon_rounding: number, global_twist_turns: number, family_mode: number, amplitude_mm: number, freq_x: number, freq_z: number, sharpness: number, family_twist_turns: number, base_fade_mm: number, rim_fade_mm: number): void;
+    /**
+     * Sets the target minimum layer cooling time (seconds) for Slowdown diagnostics.
+     */
+    set_min_layer_time_sec(sec: number): any;
     /**
      * Configures watertight perforation / open-pore cutout parameters.
      */
@@ -169,6 +227,11 @@ export class StudioEngine {
      */
     set_sculpt_params(non_planar_amp_mm: number, non_planar_freq: number, non_planar_twist: number, every_n_points: number, every_n_layers: number, pattern_spiral_shift: number, pattern_push_mm: number, pattern_width_boost_mm: number): void;
     /**
+     * Phase B: Configures advanced non-planar G-code effect controls
+     * (`Dip` sag compensation, segmented `Wall / Ridge / Overhang` speed, and `Foot shift`).
+     */
+    set_weave_advanced_params(dip_compensation: number, wall_speed_mm_s: number, ridge_speed_ratio: number, overhang_speed_ratio: number, foot_shift_mm: number, use_explicit_speed: boolean): void;
+    /**
      * Configures Dual-Color Weave / Knit toolpath IR parameters (Phase 8.1).
      * `z_amp_mm` is strictly clamped to `<= 1.5 mm` for Bambu Lab X2D dual-nozzle clearance.
      */
@@ -181,6 +244,10 @@ export class StudioEngine {
      * Fast incremental 60fps brush stamp updating ONLY the lightweight Clay Proxy mesh in-place.
      */
     stamp_brush_proxy(cx: number, cy: number, cz: number, radius_mm: number, strength_mm: number, mode: number): number;
+    /**
+     * Computes physics-based Bambu Lab X2D print recipe recommendations (`Suggest ideal`).
+     */
+    suggest_ideal_print_settings(): any;
     undo_brush_stamps(count: number): number;
 }
 
@@ -212,21 +279,34 @@ export interface InitOutput {
     readonly studioengine_get_clay_indices: (a: number) => [number, number];
     readonly studioengine_get_clay_normals: (a: number) => [number, number];
     readonly studioengine_get_clay_positions: (a: number) => [number, number];
+    readonly studioengine_get_diagnostics_summary: (a: number) => [number, number, number];
+    readonly studioengine_get_filament_optical_profile: (a: number, b: number, c: number) => [number, number, number];
     readonly studioengine_get_image_dims: (a: number) => [number, number];
     readonly studioengine_get_image_luma: (a: number) => [number, number];
+    readonly studioengine_get_line_diag_colors_a: (a: number, b: number) => [number, number];
+    readonly studioengine_get_line_diag_colors_b: (a: number, b: number) => [number, number];
+    readonly studioengine_get_line_layer_vertex_ends_a: (a: number) => [number, number];
+    readonly studioengine_get_line_layer_vertex_ends_b: (a: number) => [number, number];
     readonly studioengine_get_mesh_normals: (a: number) => [number, number];
     readonly studioengine_get_mesh_positions: (a: number) => [number, number];
     readonly studioengine_get_print_telemetry: (a: number) => [number, number, number];
     readonly studioengine_get_slice_segments_a: (a: number) => [number, number];
     readonly studioengine_get_slice_segments_b: (a: number) => [number, number];
+    readonly studioengine_get_solid_diag_colors_a: (a: number, b: number) => [number, number];
+    readonly studioengine_get_solid_diag_colors_b: (a: number, b: number) => [number, number];
     readonly studioengine_get_solid_indices_a: (a: number) => [number, number];
     readonly studioengine_get_solid_indices_b: (a: number) => [number, number];
+    readonly studioengine_get_solid_layer_index_ends_a: (a: number) => [number, number];
+    readonly studioengine_get_solid_layer_index_ends_b: (a: number) => [number, number];
     readonly studioengine_get_solid_normals_a: (a: number) => [number, number];
     readonly studioengine_get_solid_normals_b: (a: number) => [number, number];
+    readonly studioengine_get_solid_optical_thickness_a: (a: number) => [number, number];
+    readonly studioengine_get_solid_optical_thickness_b: (a: number) => [number, number];
     readonly studioengine_get_solid_positions_a: (a: number) => [number, number];
     readonly studioengine_get_solid_positions_b: (a: number) => [number, number];
     readonly studioengine_get_transmittance_map: (a: number) => [number, number];
     readonly studioengine_get_transmittance_meta: (a: number) => [number, number, number];
+    readonly studioengine_is_flipped_upside_down: (a: number) => number;
     readonly studioengine_load_calibration_coupon: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly studioengine_load_gcode: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly studioengine_load_stl: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
@@ -237,17 +317,22 @@ export interface InitOutput {
     readonly studioengine_set_bottom_config: (a: number, b: number, c: number, d: number) => void;
     readonly studioengine_set_calibration_profile: (a: number, b: any) => [number, number, number];
     readonly studioengine_set_cooling_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly studioengine_set_double_wavy_wall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly studioengine_set_filament_materials: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly studioengine_set_flip_upside_down: (a: number, b: number) => number;
     readonly studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
+    readonly studioengine_set_min_layer_time_sec: (a: number, b: number) => [number, number, number];
     readonly studioengine_set_perforation_params: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly studioengine_set_print_quality_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly studioengine_set_procedural_texture: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly studioengine_set_sculpt_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly studioengine_set_weave_advanced_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly studioengine_set_weave_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly studioengine_slice_horizontal: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly studioengine_stamp_brush_proxy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly studioengine_suggest_ideal_print_settings: (a: number) => [number, number, number];
     readonly studioengine_undo_brush_stamps: (a: number, b: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

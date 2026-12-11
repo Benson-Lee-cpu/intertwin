@@ -124,6 +124,9 @@ pub fn apply_sculpt_modifiers(
                                 if shifted == 0 {
                                     cur.x += cur.nx * params.pattern_push_mm;
                                     cur.y += cur.ny * params.pattern_push_mm;
+                                    cur.extra_depth_mm =
+                                        (cur.extra_depth_mm + params.pattern_push_mm * 0.75)
+                                            .clamp(-1.5, 16.0);
                                     cur.width_mm = (cur.width_mm + params.pattern_width_boost_mm)
                                         .clamp(0.2, 2.4);
                                 }
@@ -317,6 +320,7 @@ fn resample_contour_fixed(pts: &[SlicePoint], closed: bool, target_n: usize) -> 
             nx: a.nx + (b.nx - a.nx) * t,
             ny: a.ny + (b.ny - a.ny) * t,
             width_mm: a.width_mm + (b.width_mm - a.width_mm) * t,
+            extra_depth_mm: a.extra_depth_mm + (b.extra_depth_mm - a.extra_depth_mm) * t,
         });
     }
 
@@ -536,6 +540,7 @@ mod tests {
                         nx: theta.cos(),
                         ny: theta.sin(),
                         width_mm: 0.4,
+                        extra_depth_mm: 0.0,
                     }
                 })
                 .collect();

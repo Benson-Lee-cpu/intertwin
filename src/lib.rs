@@ -35,17 +35,20 @@ use sculpt::{
     apply_sculpt_modifiers, apply_single_stamp_in_place, build_clay_proxy_mesh,
     build_proxy_base_layers, BrushMode, BrushStamp, SculptParams, PROXY_RING_PTS,
 };
-use slicer::{pack_slice_line_segments, slice_mesh_horizontal};
-use solidify::{solidify_for_3mf, solidify_layers};
+use slicer::slice_mesh_horizontal;
+use solidify::{solidify_for_3mf, solidify_layers_with_seg_map};
 use stl::parse_stl;
-use time_estimator::{estimate_print_telemetry_with_calibration, PrintTelemetry};
+use time_estimator::{
+    analyze_toolpath_diagnostics, estimate_print_telemetry_with_calibration, slowdown_to_rgb,
+    speed_to_rgb, suggest_ideal_print_settings, PrintTelemetry, ToolpathDiagnostics,
+};
 use toolpath_ir::{
-    build_toolpath_ir, build_toolpath_ir_with_bottom, sweep_ir_to_solid_mesh, ToolpathIR,
-    WeaveParams, WeavePattern,
+    build_toolpath_ir_with_bottom_mapped, build_toolpath_ir_with_options, sweep_ir_to_solid_mesh,
+    DoubleWavyWallParams, ToolpathIR, WeaveParams, WeavePattern,
 };
 use transmittance::{
-    build_transmittance_map_with_calibration, TransmittanceAppearance, TransmittanceMeta,
-    TRANS_MAP_HEIGHT, TRANS_MAP_WIDTH,
+    build_transmittance_map_with_calibration, FilamentOpticalProfile, TransmittanceAppearance,
+    TransmittanceMeta, TRANS_MAP_HEIGHT, TRANS_MAP_WIDTH,
 };
 use types::{ClayProxyMesh, EngineInfo, SceneSummary, SliceLayer, SolidMesh, TriangleMesh};
 use vessel::build_vessel_mesh;
@@ -93,12 +96,22 @@ pub struct StudioEngine {
     transmittance_rgba: Vec<u8>,
     transmittance_meta: TransmittanceMeta,
     weave_params: WeaveParams,
+    double_wall_params: DoubleWavyWallParams,
     cooling_config: CoolingConfig,
     quality_config: PrintQualityConfig,
     calibration: CalibrationProfile,
     material_a: String,
     material_b: String,
     print_telemetry: PrintTelemetry,
+    flipped_z: bool,
+    min_layer_time_sec: f32,
+    diagnostics: ToolpathDiagnostics,
+    line_segs_a: Vec<f32>,
+    line_segs_b: Vec<f32>,
+    line_seg_indices_a: Vec<u32>,
+    line_seg_indices_b: Vec<u32>,
+    line_vertex_ends_a: Vec<u32>,
+    line_vertex_ends_b: Vec<u32>,
     brush_stamps: Vec<BrushStamp>,
     base_layers: Vec<SliceLayer>,
     active_layers: Vec<SliceLayer>,
@@ -142,12 +155,22 @@ impl StudioEngine {
             transmittance_rgba: vec![255u8; TRANS_MAP_WIDTH * TRANS_MAP_HEIGHT * 4],
             transmittance_meta: TransmittanceMeta::default(),
             weave_params: WeaveParams::default(),
+            double_wall_params: DoubleWavyWallParams::default(),
             cooling_config: CoolingConfig::default(),
             quality_config: PrintQualityConfig::default(),
             calibration: CalibrationProfile::x2d_default(),
-            material_a: "matte_pla".to_string(),
-            material_b: "matte_pla".to_string(),
+            material_a: "pla_basic".to_string(),
+            material_b: "pla_basic".to_string(),
             print_telemetry: PrintTelemetry::default(),
+            flipped_z: false,
+            min_layer_time_sec: 6.0,
+            diagnostics: ToolpathDiagnostics::default(),
+            line_segs_a: Vec::new(),
+            line_segs_b: Vec::new(),
+            line_seg_indices_a: Vec::new(),
+            line_seg_indices_b: Vec::new(),
+            line_vertex_ends_a: Vec::new(),
+            line_vertex_ends_b: Vec::new(),
             brush_stamps: Vec::new(),
             base_layers: Vec::new(),
             active_layers: Vec::new(),
@@ -174,6 +197,7 @@ impl StudioEngine {
         let mesh = build_vessel_mesh(control_points_rz, radial_segments, vertical_subdivisions)?;
         self.source_label = "Parametric Vessel".to_string();
         self.mesh = Some(mesh);
+        self.flipped_z = false;
         self.clear_derived();
         self.summary_js()
     }
@@ -183,6 +207,7 @@ impl StudioEngine {
         let mesh = parse_stl(bytes)?;
         self.source_label = format!("STL: {file_name}");
         self.mesh = Some(mesh);
+        self.flipped_z = false;
         self.clear_derived();
         self.summary_js()
     }
@@ -193,6 +218,7 @@ impl StudioEngine {
         let imported = parse_gcode_to_ir(gcode_text)?;
         self.source_label = format!("G-code: {file_name}");
         self.mesh = None;
+        self.flipped_z = false;
         self.clear_derived();
         self.imported_gcode_bounds = Some(imported.bounds_mm);
         self.imported_gcode_layers = imported.layer_count;
@@ -200,6 +226,10 @@ impl StudioEngine {
         self.toolpath_ir = imported.ir;
         self.solid_a = sweep_ir_to_solid_mesh(&self.toolpath_ir, 0);
         self.solid_b = sweep_ir_to_solid_mesh(&self.toolpath_ir, 1);
+        let total_layers = self.active_layer_count().max(1);
+        self.solid_a.sort_triangles_by_layer(total_layers);
+        self.solid_b.sort_triangles_by_layer(total_layers);
+        self.rebuild_line_caches(total_layers);
         self.recompute_transmittance_map();
         self.recompute_print_telemetry();
         self.summary_js()
@@ -222,38 +252,47 @@ impl StudioEngine {
         self.max_macro_overhang_deg = 0.0;
         self.macro_overhang_level = 0;
         self.brush_stamps.clear();
+        self.flipped_z = false;
 
         let (mesh, layers) = build_calibration_coupon(nozzle_mm, layer_height_mm);
         self.source_label = format!("Calibration Coupon ({nozzle_mm:.1}mm)");
         self.mesh = Some(mesh);
         self.base_layers = layers.clone();
         self.active_layers = layers;
-        self.toolpath_ir = build_toolpath_ir(
+        let (ir, seg_map, _) = build_toolpath_ir_with_bottom_mapped(
             &self.active_layers,
             self.layer_height_mm,
             WeaveParams {
                 enabled: false,
                 ..WeaveParams::default()
             },
+            &[],
         );
+        self.toolpath_ir = ir;
         self.proxy_base_layers = build_proxy_base_layers(&self.base_layers);
         self.proxy_active_layers = self.proxy_base_layers.clone();
         self.clay_proxy = build_clay_proxy_mesh(&self.proxy_active_layers, self.line_width_mm);
 
-        self.solid_a = solidify_layers(
+        self.solid_a = solidify_layers_with_seg_map(
             &self.active_layers,
             self.layer_height_mm,
             self.wall_thickness_mm,
             true,
             self.hidden_seam_mm,
+            Some(&seg_map),
         );
-        self.solid_b = solidify_layers(
+        self.solid_b = solidify_layers_with_seg_map(
             &self.active_layers,
             self.layer_height_mm,
             self.wall_thickness_mm,
             false,
             self.hidden_seam_mm,
+            Some(&seg_map),
         );
+        let total_layers = self.active_layer_count().max(1);
+        self.solid_a.sort_triangles_by_layer(total_layers);
+        self.solid_b.sort_triangles_by_layer(total_layers);
+        self.rebuild_line_caches(total_layers);
         self.recompute_transmittance_map();
         self.recompute_print_telemetry();
         self.summary_js()
@@ -338,11 +377,51 @@ impl StudioEngine {
             amplitude_mm: amplitude_mm.clamp(0.0, 6.0),
             crest_flow: crest_flow.clamp(1.0, 2.4),
             valley_flow: valley_flow.clamp(0.7, 1.2),
-            crest_speed_ratio: crest_speed_ratio.clamp(0.3, 1.0),
+            crest_speed_ratio: crest_speed_ratio.clamp(0.25, 1.0),
             z_amp_mm: z_amp_mm.clamp(0.0, 1.5),
             droop_enabled,
             droop_strength: droop_strength.clamp(0.0, 2.0),
             base_feedrate_mm_min: 2700.0,
+            dip_compensation: self.weave_params.dip_compensation,
+            wall_speed_mm_s: self.weave_params.wall_speed_mm_s,
+            overhang_speed_ratio: self.weave_params.overhang_speed_ratio,
+            foot_shift_mm: self.weave_params.foot_shift_mm,
+            use_explicit_speed: self.weave_params.use_explicit_speed,
+        };
+    }
+
+    /// Phase B: Configures advanced non-planar G-code effect controls
+    /// (`Dip` sag compensation, segmented `Wall / Ridge / Overhang` speed, and `Foot shift`).
+    pub fn set_weave_advanced_params(
+        &mut self,
+        dip_compensation: f32,
+        wall_speed_mm_s: f32,
+        ridge_speed_ratio: f32,
+        overhang_speed_ratio: f32,
+        foot_shift_mm: f32,
+        use_explicit_speed: bool,
+    ) {
+        self.weave_params.dip_compensation = dip_compensation.clamp(0.0, 1.0);
+        self.weave_params.wall_speed_mm_s = wall_speed_mm_s.clamp(12.0, 100.0);
+        self.weave_params.crest_speed_ratio = ridge_speed_ratio.clamp(0.25, 1.0);
+        self.weave_params.overhang_speed_ratio = overhang_speed_ratio.clamp(0.25, 1.0);
+        self.weave_params.foot_shift_mm = foot_shift_mm.clamp(-2.0, 3.0);
+        self.weave_params.use_explicit_speed = use_explicit_speed;
+    }
+
+    /// Phase B: Configures corrugated interlocking `Double wavy wall` parameters.
+    pub fn set_double_wavy_wall(
+        &mut self,
+        enabled: bool,
+        thickness_mm: f32,
+        waves_per_turn: u32,
+        alternate_phase: bool,
+    ) {
+        self.double_wall_params = DoubleWavyWallParams {
+            enabled,
+            thickness_mm: thickness_mm.clamp(1.2, 6.0),
+            waves_per_turn: waves_per_turn.clamp(4, 48),
+            alternate_phase,
         };
     }
 
@@ -484,6 +563,97 @@ impl StudioEngine {
             .map_err(|err| StudioError::Serialization(err.to_string()).into())
     }
 
+    /// Toggles upside-down 180° print orientation (`Flip the piece`).
+    /// Caller should re-slice immediately so overhangs, safety guards, and exports update.
+    pub fn set_flip_upside_down(&mut self, flipped: bool) -> bool {
+        self.flipped_z = flipped;
+        self.flipped_z
+    }
+
+    pub fn is_flipped_upside_down(&self) -> bool {
+        self.flipped_z
+    }
+
+    /// Sets the target minimum layer cooling time (seconds) for Slowdown diagnostics.
+    pub fn set_min_layer_time_sec(&mut self, sec: f32) -> Result<JsValue, JsValue> {
+        self.min_layer_time_sec = sec.clamp(0.0, 30.0);
+        self.recompute_diagnostics();
+        self.get_diagnostics_summary()
+    }
+
+    /// Returns Phase A toolpath diagnostics summary & per-layer scrubber metadata.
+    pub fn get_diagnostics_summary(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.diagnostics.summary)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    /// Computes physics-based Bambu Lab X2D print recipe recommendations (`Suggest ideal`).
+    pub fn suggest_ideal_print_settings(&self) -> Result<JsValue, JsValue> {
+        let bbox_mm = if let Some(m) = self.mesh.as_ref() {
+            self.macro_bounds_mm.unwrap_or(m.bounds_mm)
+        } else if let Some(b) = self.imported_gcode_bounds {
+            b
+        } else {
+            [100.0, 100.0, 150.0]
+        };
+        let max_ov = self
+            .print_telemetry
+            .max_overhang_deg
+            .max(self.max_macro_overhang_deg);
+        let suggestion = suggest_ideal_print_settings(
+            bbox_mm,
+            max_ov,
+            self.wall_thickness_mm,
+            self.weave_params.enabled,
+            self.perforation_params.enabled,
+            self.max_bridge_span_mm,
+            &self.active_layers,
+        );
+        serde_wasm_bindgen::to_value(&suggestion)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    /// Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `solid_a`.
+    /// `mode`: `1 = Speed heatmap`, `2 = Slowdown cause map`.
+    pub fn get_solid_diag_colors_a(&self, mode: u8) -> Vec<f32> {
+        self.build_vertex_diag_colors(&self.solid_a.vertex_seg_indices, mode)
+    }
+
+    /// Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `solid_b`.
+    pub fn get_solid_diag_colors_b(&self, mode: u8) -> Vec<f32> {
+        self.build_vertex_diag_colors(&self.solid_b.vertex_seg_indices, mode)
+    }
+
+    /// Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `sliceLinesA` (`2` vertices per segment).
+    pub fn get_line_diag_colors_a(&self, mode: u8) -> Vec<f32> {
+        self.build_line_diag_colors(&self.line_seg_indices_a, mode)
+    }
+
+    /// Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `sliceLinesB` (`2` vertices per segment).
+    pub fn get_line_diag_colors_b(&self, mode: u8) -> Vec<f32> {
+        self.build_line_diag_colors(&self.line_seg_indices_b, mode)
+    }
+
+    /// Cumulative triangle-index counts per layer for O(1) Layer Scrubber `setDrawRange` on `solid_a`.
+    pub fn get_solid_layer_index_ends_a(&self) -> Vec<u32> {
+        self.solid_a.layer_index_ends.clone()
+    }
+
+    /// Cumulative triangle-index counts per layer for O(1) Layer Scrubber `setDrawRange` on `solid_b`.
+    pub fn get_solid_layer_index_ends_b(&self) -> Vec<u32> {
+        self.solid_b.layer_index_ends.clone()
+    }
+
+    /// Cumulative line-vertex counts per layer for O(1) Layer Scrubber `setDrawRange` on `sliceLinesA`.
+    pub fn get_line_layer_vertex_ends_a(&self) -> Vec<u32> {
+        self.line_vertex_ends_a.clone()
+    }
+
+    /// Cumulative line-vertex counts per layer for O(1) Layer Scrubber `setDrawRange` on `sliceLinesB`.
+    pub fn get_line_layer_vertex_ends_b(&self) -> Vec<u32> {
+        self.line_vertex_ends_b.clone()
+    }
+
     /// Updates Lit Mode filament colors & translucencies and regenerates the `256 x 128`
     /// cylindrical transmittance map (`128 KB`) without re-slicing.
     #[allow(clippy::too_many_arguments)]
@@ -516,6 +686,14 @@ impl StudioEngine {
     /// `bottom_mode`, `bottom_hole_radius_mm`, `is_cylindrical_compatible`).
     pub fn get_transmittance_meta(&self) -> Result<JsValue, JsValue> {
         serde_wasm_bindgen::to_value(&self.transmittance_meta)
+            .map_err(|err| StudioError::Serialization(err.to_string()).into())
+    }
+
+    /// Returns the unified PBR + Beer-Lambert optical profile for any filament key
+    /// (`pla_basic`, `petg_translucent`, `matte_pla`, `silk_pla`, `pla_wood`, `pla_cf`, `pa6_cf`).
+    pub fn get_filament_optical_profile(&self, material_key: &str) -> Result<JsValue, JsValue> {
+        let profile = FilamentOpticalProfile::from_material_key(material_key);
+        serde_wasm_bindgen::to_value(&profile)
             .map_err(|err| StudioError::Serialization(err.to_string()).into())
     }
 
@@ -647,8 +825,14 @@ impl StudioEngine {
         self.layer_height_mm = layer_height_mm;
         self.line_width_mm = line_width_mm;
         self.resample_spacing_mm = resample_spacing_mm.clamp(0.4, 8.0);
+        let oriented = if self.flipped_z {
+            Some(mesh.flipped_upside_down())
+        } else {
+            None
+        };
+        let slice_target = oriented.as_ref().unwrap_or(mesh);
         self.base_layers =
-            slice_mesh_horizontal(mesh, layer_height_mm, resample_spacing_mm, line_width_mm)?;
+            slice_mesh_horizontal(slice_target, layer_height_mm, resample_spacing_mm, line_width_mm)?;
         self.active_layers = self.base_layers.clone();
         self.toolpath_ir = ToolpathIR::default();
         self.proxy_base_layers = build_proxy_base_layers(&self.base_layers);
@@ -751,38 +935,51 @@ impl StudioEngine {
         self.bottom_warning = bottom_res.warning;
         self.bottom_ir = bottom_res.bottom_ir;
 
-        // Build unified ToolpathIR (shared by Branch A preview & Step 8.2 Branch B G-code export).
-        self.toolpath_ir = build_toolpath_ir_with_bottom(
+        // Build unified ToolpathIR (shared by Branch A preview, Phase B Double Wavy Wall & G-code export).
+        let (ir, seg_map, bottom_seg_indices) = build_toolpath_ir_with_options(
             &self.active_layers,
             self.layer_height_mm,
             self.weave_params,
+            self.double_wall_params,
             &bottom_res.per_layer_segments,
         );
+        self.toolpath_ir = ir;
 
-        if self.weave_params.enabled {
-            // Branch A: Zero-roundtrip swept 6-gon capsule mesh with dynamic width & gravity droop.
+        if self.weave_params.enabled || self.double_wall_params.enabled {
+            // Branch A: Zero-roundtrip swept 6-gon capsule mesh with dynamic width, double-wall truss & droop.
             self.solid_a = sweep_ir_to_solid_mesh(&self.toolpath_ir, 0);
             self.solid_b = sweep_ir_to_solid_mesh(&self.toolpath_ir, 1);
         } else {
-            self.solid_a = solidify_layers(
+            self.solid_a = solidify_layers_with_seg_map(
                 &self.active_layers,
                 self.layer_height_mm,
                 self.wall_thickness_mm,
                 true,
                 self.hidden_seam_mm,
+                Some(&seg_map),
             );
             if !self.bottom_ir.segments.is_empty() {
-                let floor_mesh = sweep_ir_to_solid_mesh(&self.bottom_ir, 0);
+                let mut floor_mesh = sweep_ir_to_solid_mesh(&self.bottom_ir, 0);
+                for seg_ref in &mut floor_mesh.vertex_seg_indices {
+                    if let Some(&mapped) = bottom_seg_indices.get(*seg_ref as usize) {
+                        *seg_ref = mapped;
+                    }
+                }
                 self.solid_a.append(&floor_mesh);
             }
-            self.solid_b = solidify_layers(
+            self.solid_b = solidify_layers_with_seg_map(
                 &self.active_layers,
                 self.layer_height_mm,
                 self.wall_thickness_mm,
                 false,
                 self.hidden_seam_mm,
+                Some(&seg_map),
             );
         }
+        let total_layers = self.active_layer_count().max(1);
+        self.solid_a.sort_triangles_by_layer(total_layers);
+        self.solid_b.sort_triangles_by_layer(total_layers);
+        self.rebuild_line_caches(total_layers);
         self.rebuild_clay_proxy_internal(false)?;
         self.recompute_transmittance_map();
         self.recompute_print_telemetry();
@@ -799,7 +996,7 @@ impl StudioEngine {
         if self.active_layers.is_empty() && self.toolpath_ir.segments.is_empty() {
             return Err(StudioError::NoMeshLoaded.into());
         }
-        if self.weave_params.enabled || self.active_layers.is_empty() {
+        if self.weave_params.enabled || self.double_wall_params.enabled || self.active_layers.is_empty() {
             return export_dual_color_3mf(&self.solid_a, &self.solid_b, color_a_hex, color_b_hex)
                 .map_err(Into::into);
         }
@@ -871,45 +1068,38 @@ impl StudioEngine {
         self.clay_proxy.indices.clone()
     }
 
-    /// Base input mesh buffers.
+    /// Base input mesh buffers (respecting `flipped_z` orientation).
     pub fn get_mesh_positions(&self) -> Vec<f32> {
         self.mesh
             .as_ref()
-            .map(TriangleMesh::flat_positions)
+            .map(|m| {
+                if self.flipped_z {
+                    m.flipped_upside_down().flat_positions()
+                } else {
+                    m.flat_positions()
+                }
+            })
             .unwrap_or_default()
     }
     pub fn get_mesh_normals(&self) -> Vec<f32> {
         self.mesh
             .as_ref()
-            .map(TriangleMesh::flat_normals)
+            .map(|m| {
+                if self.flipped_z {
+                    m.flipped_upside_down().flat_normals()
+                } else {
+                    m.flat_normals()
+                }
+            })
             .unwrap_or_default()
     }
 
-    /// Centerline slice buffers (falls back to `ToolpathIR` segments in Weave / Imported G-code modes).
+    /// Centerline slice buffers (sorted monotonically by layer for O(1) Layer Scrubber & diagnostics).
     pub fn get_slice_segments_a(&self) -> Vec<f32> {
-        if self.weave_params.enabled || self.active_layers.is_empty() {
-            self.pack_ir_line_segments(0)
-        } else {
-            pack_slice_line_segments(&self.active_layers, true)
-        }
+        self.line_segs_a.clone()
     }
     pub fn get_slice_segments_b(&self) -> Vec<f32> {
-        if self.weave_params.enabled || self.active_layers.is_empty() {
-            self.pack_ir_line_segments(1)
-        } else {
-            pack_slice_line_segments(&self.active_layers, false)
-        }
-    }
-
-    fn pack_ir_line_segments(&self, tool_id: u8) -> Vec<f32> {
-        let mut out = Vec::new();
-        for seg in &self.toolpath_ir.segments {
-            if seg.tool_id == tool_id {
-                out.extend_from_slice(&seg.p0);
-                out.extend_from_slice(&seg.p1);
-            }
-        }
-        out
+        self.line_segs_b.clone()
     }
 
     /// Solidified Color A (odd layers / T0) geometry buffers.
@@ -922,6 +1112,9 @@ impl StudioEngine {
     pub fn get_solid_indices_a(&self) -> Vec<u32> {
         self.solid_a.indices.clone()
     }
+    pub fn get_solid_optical_thickness_a(&self) -> Vec<f32> {
+        self.solid_a.optical_thickness.clone()
+    }
 
     /// Solidified Color B (even layers / T1) geometry buffers.
     pub fn get_solid_positions_b(&self) -> Vec<f32> {
@@ -932,6 +1125,9 @@ impl StudioEngine {
     }
     pub fn get_solid_indices_b(&self) -> Vec<u32> {
         self.solid_b.indices.clone()
+    }
+    pub fn get_solid_optical_thickness_b(&self) -> Vec<f32> {
+        self.solid_b.optical_thickness.clone()
     }
 
     fn clear_derived(&mut self) {
@@ -958,6 +1154,108 @@ impl StudioEngine {
         self.solid_b = SolidMesh::default();
         self.max_bridge_span_mm = 0.0;
         self.print_telemetry = PrintTelemetry::default();
+        self.diagnostics = ToolpathDiagnostics::default();
+        self.line_segs_a.clear();
+        self.line_segs_b.clear();
+        self.line_seg_indices_a.clear();
+        self.line_seg_indices_b.clear();
+        self.line_vertex_ends_a.clear();
+        self.line_vertex_ends_b.clear();
+    }
+
+    fn active_layer_count(&self) -> usize {
+        if !self.active_layers.is_empty() {
+            self.active_layers.len()
+        } else {
+            self.imported_gcode_layers
+        }
+    }
+
+    fn rebuild_line_caches(&mut self, total_layers: usize) {
+        let layers = total_layers.max(1);
+        let mut buckets_a: Vec<Vec<(u32, [f32; 3], [f32; 3])>> = vec![Vec::new(); layers];
+        let mut buckets_b: Vec<Vec<(u32, [f32; 3], [f32; 3])>> = vec![Vec::new(); layers];
+
+        for (idx, seg) in self.toolpath_ir.segments.iter().enumerate() {
+            let l = (seg.layer_idx as usize).min(layers - 1);
+            if seg.tool_id == 0 {
+                buckets_a[l].push((idx as u32, seg.p0, seg.p1));
+            } else {
+                buckets_b[l].push((idx as u32, seg.p0, seg.p1));
+            }
+        }
+
+        let pack = |buckets: Vec<Vec<(u32, [f32; 3], [f32; 3])>>| {
+            let mut pos = Vec::new();
+            let mut seg_ids = Vec::new();
+            let mut ends = Vec::with_capacity(layers);
+            let mut verts = 0u32;
+            for bucket in buckets {
+                for (seg_idx, p0, p1) in bucket {
+                    pos.extend_from_slice(&p0);
+                    pos.extend_from_slice(&p1);
+                    seg_ids.push(seg_idx);
+                    verts += 2;
+                }
+                ends.push(verts);
+            }
+            (pos, seg_ids, ends)
+        };
+
+        let (pa, ia, ea) = pack(buckets_a);
+        let (pb, ib, eb) = pack(buckets_b);
+        self.line_segs_a = pa;
+        self.line_seg_indices_a = ia;
+        self.line_vertex_ends_a = ea;
+        self.line_segs_b = pb;
+        self.line_seg_indices_b = ib;
+        self.line_vertex_ends_b = eb;
+    }
+
+    fn eval_diag_rgb(&self, seg_idx: u32, mode: u8) -> [f32; 3] {
+        let Some(diag) = self.diagnostics.segments.get(seg_idx as usize) else {
+            return [0.62, 0.66, 0.72];
+        };
+        match mode {
+            1 => speed_to_rgb(
+                diag.actual_speed_mm_s,
+                self.diagnostics.summary.min_speed_mm_s,
+                self.diagnostics.summary.max_speed_mm_s,
+            ),
+            2 => slowdown_to_rgb(diag.reason, diag.slowdown_ratio),
+            _ => [0.62, 0.66, 0.72],
+        }
+    }
+
+    fn build_vertex_diag_colors(&self, vertex_seg_indices: &[u32], mode: u8) -> Vec<f32> {
+        let mut out = Vec::with_capacity(vertex_seg_indices.len() * 3);
+        for &seg_idx in vertex_seg_indices {
+            let rgb = self.eval_diag_rgb(seg_idx, mode);
+            out.extend_from_slice(&rgb);
+        }
+        out
+    }
+
+    fn build_line_diag_colors(&self, line_seg_indices: &[u32], mode: u8) -> Vec<f32> {
+        let mut out = Vec::with_capacity(line_seg_indices.len() * 6);
+        for &seg_idx in line_seg_indices {
+            let rgb = self.eval_diag_rgb(seg_idx, mode);
+            out.extend_from_slice(&rgb);
+            out.extend_from_slice(&rgb);
+        }
+        out
+    }
+
+    fn recompute_diagnostics(&mut self) {
+        let total_layers = self.active_layer_count();
+        self.diagnostics = analyze_toolpath_diagnostics(
+            &self.toolpath_ir,
+            total_layers,
+            self.cooling_config,
+            self.quality_config,
+            &self.calibration.time,
+            self.min_layer_time_sec,
+        );
     }
 
     fn recompute_transmittance_map(&mut self) {
@@ -969,6 +1267,8 @@ impl StudioEngine {
             self.layer_height_mm,
             self.line_width_mm,
             self.wall_thickness_mm,
+            self.bottom_config.thickness_mm,
+            self.perforation_params.enabled,
             self.bottom_config.mode,
             self.bottom_hole_effective_mm,
             is_stl,
@@ -1005,6 +1305,7 @@ impl StudioEngine {
             self.quality_config,
             &self.calibration.time,
         );
+        self.recompute_diagnostics();
     }
 
     fn summary_js(&self) -> Result<JsValue, JsValue> {
@@ -1056,6 +1357,7 @@ impl StudioEngine {
             bottom_hole_effective_mm: self.bottom_hole_effective_mm,
             bottom_hole_clamped: self.bottom_hole_clamped,
             bottom_warning: self.bottom_warning.clone(),
+            flipped_z: self.flipped_z,
         }
     }
 }
@@ -1083,5 +1385,22 @@ mod tests {
 
         engine.clear_derived();
         assert_eq!(engine.brush_stamp_count(), 0);
+    }
+
+    #[test]
+    fn flip_upside_down_preserves_bounds_and_reverses_funnel_overhang() {
+        let profile = [20.0, 0.0, 75.0, 40.0]; // outward flare > 53° upright
+        let mesh = build_vessel_mesh(&profile, 36, 16).expect("valid funnel");
+        let flipped = mesh.flipped_upside_down();
+        assert!((flipped.bounds_mm[2] - mesh.bounds_mm[2]).abs() < 1e-4);
+
+        let up_layers = slice_mesh_horizontal(&mesh, 0.4, 3.0, 0.4).expect("slice up");
+        let dn_layers = slice_mesh_horizontal(&flipped, 0.4, 3.0, 0.4).expect("slice flipped");
+        let (ir_up, _, _) = build_toolpath_ir_with_bottom_mapped(&up_layers, 0.4, WeaveParams::default(), &[]);
+        let (ir_dn, _, _) = build_toolpath_ir_with_bottom_mapped(&dn_layers, 0.4, WeaveParams::default(), &[]);
+        let max_up = ir_up.segments.iter().map(|s| s.local_overhang_deg).fold(0.0f32, f32::max);
+        let max_dn = ir_dn.segments.iter().map(|s| s.local_overhang_deg).fold(0.0f32, f32::max);
+        assert!(max_up > 45.0, "upright funnel should have steep overhang, got {max_up}");
+        assert!(max_dn < 15.0, "flipped funnel should have minimal overhang, got {max_dn}");
     }
 }

@@ -197,7 +197,8 @@ pub fn parse_gcode_to_ir(text: &str) -> Result<ImportedGcode, StudioError> {
             min_y = min_y.min(cur_y).min(next_y);
             max_y = max_y.max(cur_y).max(next_y);
             max_z = max_z.max(cur_z).max(next_z);
-            z_buckets.insert((z_mid_top * 20.0).round() as i32);
+            let z_bucket = (z_mid_top * 20.0).round() as i32;
+            z_buckets.insert(z_bucket);
 
             raw_segments.push(ExtrusionSegment {
                 p0: [cur_x, cur_y, z0],
@@ -209,6 +210,8 @@ pub fn parse_gcode_to_ir(text: &str) -> Result<ImportedGcode, StudioError> {
                 feedrate: cur_f,
                 droop: 0.0,
                 local_overhang_deg: 0.0,
+                layer_idx: z_bucket.max(0) as u32,
+                explicit_speed: false,
             });
         }
 
@@ -223,6 +226,8 @@ pub fn parse_gcode_to_ir(text: &str) -> Result<ImportedGcode, StudioError> {
         ));
     }
 
+    let mut sorted_buckets: Vec<i32> = z_buckets.iter().copied().collect();
+    sorted_buckets.sort_unstable();
     let cx = 0.5 * (min_x + max_x);
     let cy = 0.5 * (min_y + max_y);
     for seg in &mut raw_segments {
@@ -230,6 +235,8 @@ pub fn parse_gcode_to_ir(text: &str) -> Result<ImportedGcode, StudioError> {
         seg.p0[1] -= cy;
         seg.p1[0] -= cx;
         seg.p1[1] -= cy;
+        let bucket = seg.layer_idx as i32;
+        seg.layer_idx = sorted_buckets.binary_search(&bucket).unwrap_or(0) as u32;
     }
 
     let bounds_mm = [
@@ -276,6 +283,7 @@ mod tests {
             droop_enabled: true,
             droop_strength: 0.6,
             base_feedrate_mm_min: 2700.0,
+            ..WeaveParams::default()
         };
         let orig_ir = build_toolpath_ir(&layers, 0.4, weave);
         let mut cfg_no_tail = GcodeConfig::default_for(0.4, 0.4);

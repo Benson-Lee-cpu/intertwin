@@ -212,9 +212,38 @@ pub fn effective_segment_feed_mm_min(
     in_post_swap: bool,
     quality: &PrintQualityConfig,
 ) -> f32 {
-    let speed_scale = quality.base_print_speed_mm_s.clamp(15.0, 180.0) / IR_NOMINAL_BASE_SPEED_MM_S;
-    let mut feed = seg_feed_mm_min * speed_scale;
-    if is_overhang {
+    effective_segment_feed_with_explicit(
+        seg_feed_mm_min,
+        width_mm,
+        height_mm,
+        is_overhang,
+        overhang_slowdown_ratio,
+        in_post_swap,
+        quality,
+        false,
+    )
+}
+
+/// Same as `effective_segment_feed_mm_min`, honoring `explicit_speed` for Phase B segmented non-planar speeds.
+#[allow(clippy::too_many_arguments)]
+pub fn effective_segment_feed_with_explicit(
+    seg_feed_mm_min: f32,
+    width_mm: f32,
+    height_mm: f32,
+    is_overhang: bool,
+    overhang_slowdown_ratio: f32,
+    in_post_swap: bool,
+    quality: &PrintQualityConfig,
+    explicit_speed: bool,
+) -> f32 {
+    let mut feed = if explicit_speed {
+        seg_feed_mm_min
+    } else {
+        let speed_scale =
+            quality.base_print_speed_mm_s.clamp(15.0, 180.0) / IR_NOMINAL_BASE_SPEED_MM_S;
+        seg_feed_mm_min * speed_scale
+    };
+    if is_overhang && !explicit_speed {
         feed *= overhang_slowdown_ratio;
     }
     if in_post_swap {
@@ -568,7 +597,7 @@ pub fn export_ir_gcode(
         let dist = (dx * dx + dy * dy + dz * dz).sqrt();
         if dist > 1e-4 {
             let in_post_swap = post_swap_rem_mm > 0.0;
-            let feed = effective_segment_feed_mm_min(
+            let feed = effective_segment_feed_with_explicit(
                 seg.feedrate,
                 seg.width,
                 h,
@@ -576,6 +605,7 @@ pub fn export_ir_gcode(
                 slowdown_ratio,
                 in_post_swap,
                 &quality,
+                seg.explicit_speed,
             );
             if in_post_swap {
                 post_swap_rem_mm = (post_swap_rem_mm - dist).max(0.0);
@@ -682,6 +712,7 @@ mod tests {
             droop_enabled: true,
             droop_strength: 0.7,
             base_feedrate_mm_min: 2700.0,
+            ..WeaveParams::default()
         };
         let ir = build_toolpath_ir(&layers, 0.4, weave);
         let tpls = GcodeTemplates {
@@ -749,6 +780,8 @@ mod tests {
                 feedrate: 2400.0,
                 droop: 0.0,
                 local_overhang_deg: 0.0,
+                layer_idx: 0,
+                explicit_speed: false,
             }],
         };
         let err = export_ir_gcode(
@@ -773,6 +806,8 @@ mod tests {
                 feedrate: 2400.0,
                 droop: 0.0,
                 local_overhang_deg: 0.0,
+                layer_idx: 0,
+                explicit_speed: false,
             }],
         };
         let custom_no_m83 = GcodeTemplates {
@@ -802,6 +837,8 @@ mod tests {
             feedrate: 2700.0,
             droop: 0.0,
             local_overhang_deg: overhang,
+            layer_idx: (z / 0.2).floor().max(0.0) as u32,
+            explicit_speed: false,
         };
         let ir = ToolpathIR {
             segments: vec![
@@ -842,6 +879,8 @@ mod tests {
                 feedrate: 2400.0,
                 droop: 0.0,
                 local_overhang_deg: 0.0,
+                layer_idx: 0,
+                explicit_speed: false,
             }],
         };
         let gcode = export_ir_gcode(

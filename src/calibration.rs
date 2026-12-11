@@ -148,6 +148,8 @@ impl ToolchangeCalibration {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MaterialOpticalMultipliers {
+    pub pla_basic: f32,
+    pub petg_translucent: f32,
     pub matte_pla: f32,
     pub silk_pla: f32,
     pub translucent_petg: f32,
@@ -159,6 +161,8 @@ pub struct MaterialOpticalMultipliers {
 impl Default for MaterialOpticalMultipliers {
     fn default() -> Self {
         Self {
+            pla_basic: 1.0,
+            petg_translucent: 1.0,
             matte_pla: 1.0,
             silk_pla: 1.0,
             translucent_petg: 1.0,
@@ -172,9 +176,23 @@ impl Default for MaterialOpticalMultipliers {
 impl MaterialOpticalMultipliers {
     pub fn multiplier_for(&self, material_key: &str) -> f32 {
         match material_key.trim().to_ascii_lowercase().as_str() {
+            "pla_basic" | "basic_pla" => self.pla_basic,
+            "petg_translucent" => {
+                if (self.petg_translucent - 1.0).abs() > 1e-6 {
+                    self.petg_translucent
+                } else {
+                    self.translucent_petg
+                }
+            }
+            "translucent_petg" | "petg" => {
+                if (self.translucent_petg - 1.0).abs() > 1e-6 {
+                    self.translucent_petg
+                } else {
+                    self.petg_translucent
+                }
+            }
             "matte_pla" | "pla" => self.matte_pla,
             "silk_pla" => self.silk_pla,
-            "translucent_petg" | "petg" => self.translucent_petg,
             "pla_wood" | "wood_pla" => self.pla_wood,
             "pla_cf" => self.pla_cf,
             "pa6_cf" | "pa_cf" => self.pa6_cf,
@@ -185,6 +203,8 @@ impl MaterialOpticalMultipliers {
     pub fn sanitized(&self) -> Self {
         let clean = |v: f32| if v.is_finite() { v.clamp(0.2, 4.0) } else { 1.0 };
         Self {
+            pla_basic: clean(self.pla_basic),
+            petg_translucent: clean(self.petg_translucent),
             matte_pla: clean(self.matte_pla),
             silk_pla: clean(self.silk_pla),
             translucent_petg: clean(self.translucent_petg),

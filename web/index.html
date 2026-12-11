@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
   <title>Halftone Sculpt Studio — Phase 8.9</title>
-  <link rel="stylesheet" href="./styles.css?v=phase8_9_cal1" />
+  <link rel="stylesheet" href="./styles.css?v=phase9_b" />
   <script type="importmap">
     {
       "imports": {
@@ -81,7 +81,7 @@
           <span class="step-label" data-step-short="6">展示</span>
         </button>
       </div>
-      <button id="surprise-btn" class="rail-bottom-btn" type="button" title="物理防呆隨機組合器型、紋理與配色">
+      <button id="surprise-btn" class="rail-bottom-btn" type="button" data-i18n-title="nav.surpriseHint" title="物理防呆隨機組合器型、紋理與配色">
         <span>✦</span>
         <span data-i18n="nav.surprise">隨機靈感</span>
       </button>
@@ -92,7 +92,7 @@
       <div class="drawer-header">
         <div class="drawer-header-top">
           <div id="step-indicator" class="step-kicker">步驟 1 / 6</div>
-          <button id="left-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
+          <button id="left-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" data-i18n-aria-label="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
         </div>
         <h2 id="step-title">巨觀形體與來源</h2>
         <p id="step-subtitle">選擇 15 種巨觀形體家族、調整水平截面，或匯入外部 STL / G-code。</p>
@@ -386,7 +386,7 @@
             </div>
           </div>
 
-          <div class="control-card" data-search-group data-search-step="2" data-search-keywords="wall thickness resample spacing 壁厚 重採樣">
+          <div class="control-card" data-search-group data-search-step="2" data-search-keywords="wall thickness resample spacing double wavy wall truss strong loops 雙層 波浪 強化壁 壁厚 重採樣">
             <div class="control-row">
               <label for="wall-thickness-slider" data-i18n="profile.wallThickness">壁厚 (mm)</label>
               <span id="wall-thickness-value" class="mono">1.20</span>
@@ -398,6 +398,35 @@
               <span id="resample-value" class="mono">1.8</span>
             </div>
             <input id="resample-slider" type="range" min="0.8" max="4.0" step="0.2" value="1.8" />
+
+            <div class="phase-b-divider"></div>
+            <label class="checkbox-label">
+              <input id="double-wall-toggle" type="checkbox" />
+              <span data-i18n="profile.doubleWallEnable">雙層波浪強化壁（內外交錯桁架）</span>
+            </label>
+            <div id="double-wall-sub-wrap" class="bottom-sub-wrap hidden">
+              <div class="dual-col">
+                <div>
+                  <div class="control-row">
+                    <label for="double-wall-thickness-slider" data-i18n="profile.doubleWallThick">總壁厚</label>
+                    <span id="double-wall-thickness-value" class="mono">2.4mm</span>
+                  </div>
+                  <input id="double-wall-thickness-slider" type="range" min="1.4" max="5.0" step="0.2" value="2.4" />
+                </div>
+                <div>
+                  <div class="control-row">
+                    <label for="double-wall-waves-slider" data-i18n="profile.doubleWallWaves">波浪數/圈</label>
+                    <span id="double-wall-waves-value" class="mono">16</span>
+                  </div>
+                  <input id="double-wall-waves-slider" type="range" min="6" max="40" step="1" value="16" />
+                </div>
+              </div>
+              <label class="checkbox-label">
+                <input id="double-wall-alt-toggle" type="checkbox" checked />
+                <span data-i18n="profile.doubleWallAlt">奇偶層反相交錯（3D 蜂巢加強）</span>
+              </label>
+              <p class="hint" data-i18n="profile.doubleWallHint">內外雙迴路在波谷互焊成中空桁架，不增加換頭次數即可大幅強化薄壁結構。</p>
+            </div>
           </div>
 
           <div id="bottom-config-card" class="control-card" data-search-group data-search-step="2" data-search-keywords="bottom base floor solid lamp e27 e14 cord hole 底部 底盤 實心 花瓶底 燈座 開孔">
@@ -437,7 +466,7 @@
 
         <!-- ==================== STEP 3: SURFACE & MATERIALS ==================== -->
         <section class="step-panel hidden" data-step-panel="3">
-          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="color filament material finish pla silk cf wood petg pa6 顏色 耗材 材質">
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="color filament material finish pla basic translucent petg silk cf wood pa6 顏色 耗材 材質 標準 半透明">
             <div class="control-card-title">
               <span data-i18n="surface.colorsTitle">雙色耗材與質感</span>
             </div>
@@ -454,27 +483,38 @@
             <div class="dual-col">
               <div>
                 <div class="control-row"><label for="finish-a-select" data-i18n="surface.finishA">材質 A (T0)</label></div>
+                <div class="mat-quick-pills" role="group" aria-label="Material A quick optical presets">
+                  <button class="mini-btn mat-pill-btn active" type="button" data-mat-slot="a" data-mat-key="pla_basic" data-i18n="surface.pillPlaBasic">標準 PLA</button>
+                  <button class="mini-btn mat-pill-btn" type="button" data-mat-slot="a" data-mat-key="petg_translucent" data-i18n="surface.pillPetgTrans">半透明 PETG</button>
+                </div>
                 <select id="finish-a-select" class="full-select">
-                  <option value="matte_pla" selected data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
                   <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
-                  <option value="translucent_petg" data-i18n="surface.finishPetg">半透明 PETG</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
                 </select>
               </div>
               <div>
                 <div class="control-row"><label for="finish-b-select" data-i18n="surface.finishB">材質 B (T1)</label></div>
+                <div class="mat-quick-pills" role="group" aria-label="Material B quick optical presets">
+                  <button class="mini-btn mat-pill-btn active" type="button" data-mat-slot="b" data-mat-key="pla_basic" data-i18n="surface.pillPlaBasic">標準 PLA</button>
+                  <button class="mini-btn mat-pill-btn" type="button" data-mat-slot="b" data-mat-key="petg_translucent" data-i18n="surface.pillPetgTrans">半透明 PETG</button>
+                </div>
                 <select id="finish-b-select" class="full-select">
-                  <option value="matte_pla" selected data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
                   <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
-                  <option value="translucent_petg" data-i18n="surface.finishPetg">半透明 PETG</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
                 </select>
               </div>
             </div>
+            <p class="hint" data-i18n="surface.opticalHint">光學物理連動：標準 PLA 呈溫潤奶油次表面散射與強明暗對比；半透明 PETG 具高透晶瑩層紋折射，並依耗材色染亮周圍牆面與桌面。</p>
           </div>
 
           <div class="control-card" data-search-group data-search-step="3" data-search-keywords="halftone texture image upload procedural kumiko noise voronoi warp ridged billow topo pores turing stipple crackle step depth contrast repeat micro invert 紋理 圖片 組子 噪點 偏移深度 對比">
@@ -627,20 +667,24 @@
             </div>
           </div>
 
-          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="weave knit toolpath ir droop crest valley 雙色編織 編織 垂墜">
+          <div class="control-card" data-search-group data-search-step="3" data-search-keywords="weave knit toolpath ir droop crest valley lace grid columns stitches dip foot shift ridge speed wall speed overhang non planar 雙色編織 編織 垂墜 蕾絲 網格 立柱 針腳 下垂補償 足部偏移 分段控速">
             <div class="control-card-title">
-              <span data-i18n="surface.weaveTitle">雙色編織模式 (ToolpathIR)</span>
+              <span data-i18n="surface.weaveTitle">雙色編織與非平面特效 (ToolpathIR)</span>
             </div>
             <label class="checkbox-label">
               <input id="weave-enable-toggle" type="checkbox" />
-              <span data-i18n="surface.weaveEnable">開啟雙色編織（180° 交錯＋膠囊掃掠）</span>
+              <span data-i18n="surface.weaveEnable">開啟雙色編織／非平面路徑（180° 交錯＋膠囊掃掠）</span>
             </label>
             <div class="control-row">
-              <label for="weave-pattern-select" data-i18n="surface.weavePattern">編織紋樣</label>
+              <label for="weave-pattern-select" data-i18n="surface.weavePattern">路徑特效風格</label>
               <select id="weave-pattern-select">
-                <option value="0" selected data-i18n="surface.weaveSine">圓弧藤編</option>
-                <option value="1" data-i18n="surface.weaveSquare">方格編織</option>
-                <option value="2" data-i18n="surface.weaveBasket">雙線交錯</option>
+                <option value="0" selected data-i18n="surface.weaveSine">圓弧藤編 (Sine)</option>
+                <option value="1" data-i18n="surface.weaveSquare">方格編織 (Square)</option>
+                <option value="2" data-i18n="surface.weaveBasket">雙線交錯 (Basket)</option>
+                <option value="3" data-i18n="surface.weaveLace">蕾絲鏤空 (Lace)</option>
+                <option value="4" data-i18n="surface.weaveGrid">方格網格 (Grid)</option>
+                <option value="5" data-i18n="surface.weaveColumns">立柱拱橋 (Columns)</option>
+                <option value="6" data-i18n="surface.weaveStitches">針腳交織 (Stitches)</option>
               </select>
             </div>
             <div class="dual-col">
@@ -691,6 +735,51 @@
                   <span id="weave-droop-value" class="mono">0.70</span>
                 </div>
                 <input id="weave-droop-slider" type="range" min="0.00" max="1.50" step="0.05" value="0.70" />
+              </div>
+            </div>
+
+            <div class="phase-b-divider"></div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row">
+                  <label for="weave-dip-slider" data-i18n="surface.weaveDip">下垂補償 (Dip)</label>
+                  <span id="weave-dip-value" class="mono">0.30</span>
+                </div>
+                <input id="weave-dip-slider" type="range" min="0.00" max="1.00" step="0.05" value="0.30" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="weave-foot-shift-slider" data-i18n="surface.weaveFootShift">足部偏移 (mm)</label>
+                  <span id="weave-foot-shift-value" class="mono">0.00</span>
+                </div>
+                <input id="weave-foot-shift-slider" type="range" min="-1.50" max="2.50" step="0.10" value="0.00" />
+              </div>
+            </div>
+            <label class="checkbox-label">
+              <input id="weave-explicit-speed-toggle" type="checkbox" />
+              <span data-i18n="surface.weaveSegSpeedEnable">啟用非平面分段控速（外壁／波峰／懸垂）</span>
+            </label>
+            <div id="weave-seg-speed-wrap" class="tri-col hidden">
+              <div>
+                <div class="control-row">
+                  <label for="weave-wall-speed-slider" data-i18n="surface.weaveWallSpd">外壁 mm/s</label>
+                  <span id="weave-wall-speed-value" class="mono">35</span>
+                </div>
+                <input id="weave-wall-speed-slider" type="range" min="15" max="80" step="1" value="35" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="weave-ridge-speed-slider" data-i18n="surface.weaveRidgeSpd">波峰速度</label>
+                  <span id="weave-ridge-speed-value" class="mono">60%</span>
+                </div>
+                <input id="weave-ridge-speed-slider" type="range" min="30" max="100" step="5" value="60" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="weave-overhang-speed-slider" data-i18n="surface.weaveOvSpd">懸垂速度</label>
+                  <span id="weave-overhang-speed-value" class="mono">50%</span>
+                </div>
+                <input id="weave-overhang-speed-slider" type="range" min="30" max="100" step="5" value="50" />
               </div>
             </div>
           </div>
@@ -798,6 +887,20 @@
 
         <!-- ==================== STEP 5: PRINT, SPEED & COOLING ==================== -->
         <section class="step-panel hidden" data-step-panel="5">
+          <div class="control-card" data-search-group data-search-step="5" data-search-keywords="suggest ideal recommend flip upside down orientation auto 智慧建議 推薦 倒置 翻轉">
+            <div class="control-card-title">
+              <span data-i18n="print.smartTitle">智慧推薦與列印方向</span>
+            </div>
+            <div class="dual-col">
+              <button id="suggest-ideal-btn" class="mini-btn accent-mini-btn" type="button" data-i18n="print.suggestIdeal">✦ 智慧推薦參數</button>
+              <button id="flip-piece-step5-btn" class="mini-btn" type="button" aria-pressed="false" data-i18n="print.flipPiece">⇅ 倒置列印 180°</button>
+            </div>
+            <div id="suggest-ideal-banner" class="suggest-banner hidden" role="status" aria-live="polite">
+              <div id="suggest-ideal-text" class="suggest-banner-text"></div>
+              <button id="suggest-apply-flip-btn" class="mini-btn hidden" type="button" data-i18n="print.applySuggestFlip">套用倒置列印以降低懸垂</button>
+            </div>
+          </div>
+
           <div class="control-card" data-search-group data-search-step="5" data-search-keywords="nozzle layer height hidden seam 噴嘴 層高 接縫">
             <div class="control-card-title">
               <span data-i18n="print.sliceTitle">噴嘴、層高與接縫</span>
@@ -912,6 +1015,34 @@
                 <input id="cool-slowdown-slider" type="range" min="40" max="100" step="5" value="70" />
               </div>
             </div>
+            <div class="control-row">
+              <label for="cool-min-layer-time-slider" data-i18n="print.minLayerTime">最短層冷卻時間 (s)</label>
+              <span id="cool-min-layer-time-value" class="mono">6s</span>
+            </div>
+            <input id="cool-min-layer-time-slider" type="range" min="0" max="20" step="1" value="6" />
+          </div>
+
+          <div class="control-card" data-search-group data-search-step="5" data-search-keywords="cost price filament kg currency 成本 單價 費用 金額">
+            <div class="control-card-title">
+              <span data-i18n="print.costTitle">單件耗材成本試算</span>
+              <select id="cost-currency-select" class="compact-select" aria-label="Currency">
+                <option value="NT$" selected>NT$</option>
+                <option value="US$">US$</option>
+                <option value="€">€</option>
+                <option value="¥">¥</option>
+              </select>
+            </div>
+            <div class="dual-col">
+              <label class="node-input-box">
+                <span class="node-input-label" data-i18n="print.priceKgA">A 單價 (/kg)</span>
+                <input id="cost-price-a-input" class="node-num-input mono" type="number" min="0" max="99999" step="10" value="650" />
+              </label>
+              <label class="node-input-box">
+                <span class="node-input-label" data-i18n="print.priceKgB">B 單價 (/kg)</span>
+                <input id="cost-price-b-input" class="node-num-input mono" type="number" min="0" max="99999" step="10" value="650" />
+              </label>
+            </div>
+            <div id="step5-cost-breakdown" class="mono muted-line">—</div>
           </div>
 
           <div class="control-card" data-search-group data-search-step="5" data-search-keywords="export 3mf gcode template start toolchange end 匯出 範本">
@@ -935,10 +1066,37 @@
 
         <!-- ==================== STEP 6: SHARE, LIT MODE & SHOWCASE ==================== -->
         <section class="step-panel hidden" data-step-panel="6">
-          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="lit mode darkroom lamp kelvin intensity translucency 點燈 暗房 色溫 透光">
+          <div class="control-card" data-search-group data-search-step="6" data-search-keywords="lit mode darkroom lamp kelvin intensity translucency pla basic petg 點燈 暗房 色溫 透光 材質">
             <div class="control-card-title">
               <span data-i18n="share.litTitle">暗房點燈預覽 (Lit Mode)</span>
             </div>
+            <div class="dual-col">
+              <div>
+                <div class="control-row"><label for="lit-finish-a-select" data-i18n="surface.finishA">材質 A (T0)</label></div>
+                <select id="lit-finish-a-select" class="full-select">
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
+                  <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
+                  <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
+                  <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                </select>
+              </div>
+              <div>
+                <div class="control-row"><label for="lit-finish-b-select" data-i18n="surface.finishB">材質 B (T1)</label></div>
+                <select id="lit-finish-b-select" class="full-select">
+                  <option value="pla_basic" selected data-i18n="surface.finishPlaBasic">標準 PLA (PLA Basic)</option>
+                  <option value="petg_translucent" data-i18n="surface.finishPetgTrans">半透明 PETG (PETG Translucent)</option>
+                  <option value="matte_pla" data-i18n="surface.finishMattePla">消光 PLA</option>
+                  <option value="silk_pla" data-i18n="surface.finishSilkPla">絲綢 PLA</option>
+                  <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
+                  <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
+                  <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                </select>
+              </div>
+            </div>
+            <p class="hint" data-i18n="share.opticalSyncHint">燈罩亮度、牆面投影柔焦與房間環境光色已與 A/B 耗材顏色、材質（標準 PLA／半透明 PETG）及編織鏤空比例即時物理耦合。</p>
             <div class="control-row">
               <label for="lit-temp-slider" data-i18n="share.litTemp">色溫 (K)</label>
               <span id="lit-temp-value" class="mono">2700K</span>
@@ -1010,13 +1168,13 @@
               </div>
             </div>
             <div class="bg-swatch-row" aria-label="Quick backdrop color swatches">
-              <button class="bg-swatch" data-bg-hex="#23262d" style="background:#23262d" type="button" title="黑曜深炭"></button>
-              <button class="bg-swatch" data-bg-hex="#18202c" style="background:#18202c" type="button" title="深岩板藍"></button>
-              <button class="bg-swatch" data-bg-hex="#1c2420" style="background:#1c2420" type="button" title="墨綠森林"></button>
-              <button class="bg-swatch" data-bg-hex="#302826" style="background:#302826" type="button" title="深焙濃縮"></button>
-              <button class="bg-swatch" data-bg-hex="#cfc6ba" style="background:#cfc6ba" type="button" title="暖灰陶土"></button>
-              <button class="bg-swatch" data-bg-hex="#d6e0e8" style="background:#d6e0e8" type="button" title="北歐霧藍"></button>
-              <button class="bg-swatch" data-bg-hex="#ece9e2" style="background:#ece9e2" type="button" title="暖白藝廊"></button>
+              <button class="bg-swatch" data-bg-hex="#23262d" style="background:#23262d" type="button" data-i18n-title="share.swatchObsidian" data-i18n-aria-label="share.swatchObsidian" title="黑曜深炭" aria-label="黑曜深炭"></button>
+              <button class="bg-swatch" data-bg-hex="#18202c" style="background:#18202c" type="button" data-i18n-title="share.swatchSlate" data-i18n-aria-label="share.swatchSlate" title="深岩板藍" aria-label="深岩板藍"></button>
+              <button class="bg-swatch" data-bg-hex="#1c2420" style="background:#1c2420" type="button" data-i18n-title="share.swatchForest" data-i18n-aria-label="share.swatchForest" title="墨綠森林" aria-label="墨綠森林"></button>
+              <button class="bg-swatch" data-bg-hex="#302826" style="background:#302826" type="button" data-i18n-title="share.swatchEspresso" data-i18n-aria-label="share.swatchEspresso" title="深焙濃縮" aria-label="深焙濃縮"></button>
+              <button class="bg-swatch" data-bg-hex="#cfc6ba" style="background:#cfc6ba" type="button" data-i18n-title="share.swatchClay" data-i18n-aria-label="share.swatchClay" title="暖灰陶土" aria-label="暖灰陶土"></button>
+              <button class="bg-swatch" data-bg-hex="#d6e0e8" style="background:#d6e0e8" type="button" data-i18n-title="share.swatchNordic" data-i18n-aria-label="share.swatchNordic" title="北歐霧藍" aria-label="北歐霧藍"></button>
+              <button class="bg-swatch" data-bg-hex="#ece9e2" style="background:#ece9e2" type="button" data-i18n-title="share.swatchGallery" data-i18n-aria-label="share.swatchGallery" title="暖白藝廊" aria-label="暖白藝廊"></button>
             </div>
             <div class="control-row">
               <label for="studio-time-slider" data-i18n="share.timeOfDay">日夜光影時間</label>
@@ -1140,7 +1298,7 @@
           <span class="ready-dot"></span>
           <span id="ready-pill-text">可直接列印</span>
         </div>
-        <button id="right-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
+        <button id="right-drawer-close-btn" class="drawer-close-btn" type="button" data-i18n-title="nav.closeDrawer" data-i18n-aria-label="nav.closeDrawer" title="關閉面板" aria-label="關閉面板">×</button>
       </div>
       <div class="right-scroll">
 
@@ -1154,6 +1312,7 @@
           <div class="metric-card">
             <span class="metric-label" data-i18n="right.filament">耗材用量</span>
             <span id="tel-filament" class="metric-val">—</span>
+            <span id="tel-cost" class="metric-sub">—</span>
           </div>
           <div class="metric-card">
             <span class="metric-label" data-i18n="right.layers">層數與輪廓</span>
@@ -1173,6 +1332,7 @@
           <div class="right-section-title" data-i18n="right.checksTitle">列印安全檢查</div>
           <div class="checks-stack">
             <div id="volume-status" class="safety-badge status-ok">—</div>
+            <div id="print-overhang-badge" class="safety-badge status-ok hidden">—</div>
             <div id="macro-overhang-badge" class="safety-badge status-ok hidden">MACRO OVERHANG SAFE: 0.0° ≤ 45°</div>
             <button id="macro-turbo-btn" class="mini-btn hidden" type="button">一鍵開啟 X2D 強風扇（P1 100%＋P2 90%＋懸垂降速）</button>
             <div id="overhang-badge" class="safety-badge status-ok">SAFE ≤ 0.24 mm (60% of 0.4mm nozzle)</div>
@@ -1207,6 +1367,36 @@
             <input id="lit-mode-toggle" type="checkbox" />
             <span data-i18n="right.viewLit">點燈預覽</span>
           </label>
+
+          <!-- Phase A: Diagnostic Coloring (Color / Speed / Slowdown) -->
+          <div class="diag-subblock">
+            <div class="right-sub-label" data-i18n="diag.colorBy">路徑著色診斷</div>
+            <div id="diag-color-bar" class="tri-btn-row" role="radiogroup" aria-label="Toolpath diagnostic coloring">
+              <button class="mini-btn active" type="button" data-diag-mode="color" aria-pressed="true" data-i18n="diag.modeColor">耗材色</button>
+              <button class="mini-btn" type="button" data-diag-mode="speed" aria-pressed="false" data-i18n="diag.modeSpeed">速度熱圖</button>
+              <button class="mini-btn" type="button" data-diag-mode="slowdown" aria-pressed="false" data-i18n="diag.modeSlowdown">降速原因</button>
+            </div>
+            <div id="diag-legend-speed" class="diag-legend hidden" aria-live="polite">
+              <div class="speed-ramp-bar"></div>
+              <div class="speed-ramp-labels mono">
+                <span id="diag-speed-min">15 mm/s</span>
+                <span id="diag-speed-avg">avg —</span>
+                <span id="diag-speed-max">80 mm/s</span>
+              </div>
+            </div>
+            <div id="diag-legend-slowdown" class="diag-legend hidden" aria-live="polite">
+              <div class="slowdown-legend-grid">
+                <span class="slow-chip"><i class="slow-dot slow-ov"></i><span id="diag-pct-ov">懸垂 0%</span></span>
+                <span class="slow-chip"><i class="slow-dot slow-vol"></i><span id="diag-pct-vol">流速 0%</span></span>
+                <span class="slow-chip"><i class="slow-dot slow-lt"></i><span id="diag-pct-lt">層冷 0%</span></span>
+                <span class="slow-chip"><i class="slow-dot slow-sw"></i><span id="diag-pct-sw">換頭 0%</span></span>
+              </div>
+            </div>
+            <div class="dual-col diag-actions-row">
+              <button id="layer-sim-toggle-btn" class="mini-btn" type="button" aria-pressed="false" data-i18n="diag.layerSim">▶ 逐層模擬</button>
+              <button id="flip-piece-btn" class="mini-btn" type="button" aria-pressed="false" data-i18n="diag.flipShort">⇅ 倒置 180°</button>
+            </div>
+          </div>
         </div>
 
         <!-- STAGE -->
@@ -1245,19 +1435,30 @@
 
     <!-- 5. Bottom-Center Floating Dock -->
     <div id="bottom-dock-wrap">
-      <div class="dock-hint" data-i18n="dock.hint">左鍵拖曳旋轉 360° · 右鍵平移 · 滾輪縮放</div>
+      <!-- Phase A: Layer Scrubber & Playback Simulation Bar -->
+      <div id="layer-scrubber-bar" class="floating-panel layer-scrubber-bar hidden" role="region" aria-label="Layer simulation scrubber">
+        <button id="scrubber-play-btn" class="scrubber-btn" type="button" aria-pressed="false" data-i18n-title="scrubber.playTitle" title="播放／暫停逐層模擬">▶</button>
+        <button id="scrubber-speed-btn" class="scrubber-btn mono" type="button" data-i18n-title="scrubber.speedTitle" title="切換播放倍速">1×</button>
+        <input id="layer-scrubber-slider" class="scrubber-slider" type="range" min="1" max="1" step="1" value="1" aria-label="Active layer" />
+        <div id="scrubber-readout" class="scrubber-readout mono">
+          <span id="scrubber-tool-dot" class="scrubber-tool-dot"></span>
+          <span id="scrubber-text">L 1 / 1</span>
+        </div>
+        <button id="scrubber-close-btn" class="scrubber-btn" type="button" data-i18n-title="scrubber.closeTitle" title="結束逐層模擬並顯示全層">×</button>
+      </div>
+      <div id="dock-hint" class="dock-hint" data-i18n="dock.hint">左鍵拖曳旋轉 360° · 右鍵平移 · 滾輪縮放</div>
       <div id="bottom-dock" class="floating-panel">
-        <button id="dock-undo-btn" class="dock-btn" type="button" data-i18n-title="dock.undoHint" title="復原最近一筆黏土筆刷筆觸（步驟 4 可用）" disabled>
+        <button id="dock-undo-btn" class="dock-btn" type="button" data-i18n-title="dock.undoHint" title="復原最近一筆黏土筆刷筆觸" disabled>
           <span>↶</span>
           <span data-i18n="dock.undo">復原筆觸</span>
         </button>
-        <button id="dock-color-a-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" title="切換耗材 A (T0) 顯示">
+        <button id="dock-color-a-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" data-i18n-title="dock.toggleATitle" title="切換耗材 A (T0) 顯示">
           <span id="dock-swatch-a" class="dock-swatch" style="background:#f0e4d0"></span>
           <svg class="dock-eye icon-eye-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
           <svg class="dock-eye icon-eye-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2.8 2.8 0 0 0 3.7 3.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.5 7 10 7a10 10 0 0 0 3.7-.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
           <span id="dock-color-a-label" data-i18n="dock.showA">顯示 A</span>
         </button>
-        <button id="dock-color-b-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" title="切換耗材 B (T1) 顯示">
+        <button id="dock-color-b-btn" class="dock-btn dock-vis-btn" type="button" aria-pressed="true" data-i18n-title="dock.toggleBTitle" title="切換耗材 B (T1) 顯示">
           <span id="dock-swatch-b" class="dock-swatch" style="background:#243447"></span>
           <svg class="dock-eye icon-eye-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
           <svg class="dock-eye icon-eye-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2.8 2.8 0 0 0 3.7 3.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.5 7 10 7a10 10 0 0 0 3.7-.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
@@ -1291,6 +1492,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=phase8_9_cal1"></script>
+  <script type="module" src="./main.js?v=phase9_b"></script>
 </body>
 </html>

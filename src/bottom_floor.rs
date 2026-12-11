@@ -133,8 +133,9 @@ pub fn generate_bottom_floor(
     let mut per_layer_segments: Vec<Vec<ExtrusionSegment>> = Vec::with_capacity(num_bottom_layers);
     let mut all_segments: Vec<ExtrusionSegment> = Vec::new();
 
-    for layer in &macro_layers[..num_bottom_layers] {
+    for (layer_pos, layer) in macro_layers[..num_bottom_layers].iter().enumerate() {
         let z = layer.z_mm.max(0.5 * h);
+        let layer_idx = layer_pos as u32;
         let mut layer_segs = Vec::new();
 
         for contour in &layer.contours {
@@ -188,6 +189,7 @@ pub fn generate_bottom_floor(
                             lw,
                             h,
                             feed,
+                            layer_idx,
                             &mut layer_segs,
                         );
                         inset += step;
@@ -198,8 +200,8 @@ pub fn generate_bottom_floor(
                     // 1. Two complete inner-wall rings around the center lamp hole for flange strength.
                     let inner_wall_r1 = hole_r + 0.5 * lw;
                     let inner_wall_r2 = inner_wall_r1 + step;
-                    push_circle_ring(cx, cy, inner_wall_r1, z, lw, h, feed, &mut layer_segs);
-                    push_circle_ring(cx, cy, inner_wall_r2, z, lw, h, feed, &mut layer_segs);
+                    push_circle_ring(cx, cy, inner_wall_r1, z, lw, h, feed, layer_idx, &mut layer_segs);
+                    push_circle_ring(cx, cy, inner_wall_r2, z, lw, h, feed, layer_idx, &mut layer_segs);
 
                     // 2. Concentric infill rings from outer wall inward until meeting inner_wall_r2.
                     let stop_r = inner_wall_r2 + step * 0.85;
@@ -222,6 +224,7 @@ pub fn generate_bottom_floor(
                             lw,
                             h,
                             feed,
+                            layer_idx,
                             &mut layer_segs,
                         );
                         inset += step;
@@ -269,6 +272,7 @@ fn push_circle_ring(
     width: f32,
     height: f32,
     feedrate: f32,
+    layer_idx: u32,
     out: &mut Vec<ExtrusionSegment>,
 ) {
     if radius < 0.4 {
@@ -279,7 +283,7 @@ fn push_circle_ring(
         let theta = (i as f32 / INNER_HOLE_SEGMENTS as f32) * TAU;
         pts.push([cx + radius * theta.cos(), cy + radius * theta.sin(), z]);
     }
-    push_closed_ring_segments(&pts, width, height, feedrate, out);
+    push_closed_ring_segments(&pts, width, height, feedrate, layer_idx, out);
 }
 
 fn push_closed_ring_segments(
@@ -287,6 +291,7 @@ fn push_closed_ring_segments(
     width: f32,
     height: f32,
     feedrate: f32,
+    layer_idx: u32,
     out: &mut Vec<ExtrusionSegment>,
 ) {
     let n = pts.len();
@@ -310,6 +315,8 @@ fn push_closed_ring_segments(
             feedrate,
             droop: 0.0,
             local_overhang_deg: 0.0,
+            layer_idx,
+            explicit_speed: false,
         });
     }
 }

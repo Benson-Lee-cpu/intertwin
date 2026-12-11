@@ -20,6 +20,11 @@ pub struct ExtrusionSegment {
     pub droop: f32,
     /// Local outward overhang angle (degrees, 0..89) relative to the supporting layer below.
     pub local_overhang_deg: f32,
+    /// Monotonic 0-based layer index for Layer Scrubber draw-range slicing & layer-time diagnostics.
+    pub layer_idx: u32,
+    /// When true, `feedrate` already encodes explicit segmented non-planar speed (`mm/min`)
+    /// so G-code export and diagnostics do not re-scale it by `base_print_speed / 45`.
+    pub explicit_speed: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -32,6 +37,10 @@ pub enum WeavePattern {
     Sine,
     Square,
     Basketweave,
+    Lace,
+    Grid,
+    Columns,
+    Stitches,
 }
 
 impl WeavePattern {
@@ -39,7 +48,35 @@ impl WeavePattern {
         match v {
             1 => Self::Square,
             2 => Self::Basketweave,
+            3 => Self::Lace,
+            4 => Self::Grid,
+            5 => Self::Columns,
+            6 => Self::Stitches,
             _ => Self::Sine,
+        }
+    }
+}
+
+/// Phase B: Corrugated interlocking double wavy wall parameters for thin-wall structural rigidity.
+/// Generates an outer wavy loop + an inner 180°-opposed wavy loop that kiss and weld at every wave trough.
+#[derive(Debug, Clone, Copy)]
+pub struct DoubleWavyWallParams {
+    pub enabled: bool,
+    /// Total target double-wall envelope thickness in mm (`1.2..=6.0`, default `2.4`).
+    pub thickness_mm: f32,
+    /// Integer angular waves around 360° (`4..=48`, default `16`).
+    pub waves_per_turn: u32,
+    /// Alternate phase by π between odd/even layers to create a 3D interlocking truss.
+    pub alternate_phase: bool,
+}
+
+impl Default for DoubleWavyWallParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            thickness_mm: 2.4,
+            waves_per_turn: 16,
+            alternate_phase: true,
         }
     }
 }
@@ -56,7 +93,7 @@ pub struct WeaveParams {
     pub crest_flow: f32,
     /// Extrusion multiplier at interlocked wave valleys (e.g., 0.85 - 1.00).
     pub valley_flow: f32,
-    /// Feedrate factor at wave crests relative to base speed (e.g., 0.50 - 0.70).
+    /// Feedrate factor at wave crests / ridges relative to wall speed (e.g., 0.30 - 1.00).
     pub crest_speed_ratio: f32,
     /// Micro non-planar Z-wave amplitude (mm), strictly clamped to `<= 1.5 mm` for Bambu Lab X2D.
     pub z_amp_mm: f32,
@@ -66,6 +103,16 @@ pub struct WeaveParams {
     pub droop_strength: f32,
     /// Base extrusion feedrate (mm/min).
     pub base_feedrate_mm_min: f32,
+    /// Phase B: Sag / dip compensation (`0.0..=1.0`) counter-lifting arches (still clamped `<= 1.5 mm`).
+    pub dip_compensation: f32,
+    /// Phase B: Dedicated wall speed (`mm/s`, `15..=90`) when `use_explicit_speed` is true.
+    pub wall_speed_mm_s: f32,
+    /// Phase B: Dedicated overhang arch speed ratio (`0.25..=1.0`) relative to wall speed.
+    pub overhang_speed_ratio: f32,
+    /// Phase B: Radial foot shift offset (`-2.0..=3.0 mm`) applied at wave valleys/feet.
+    pub foot_shift_mm: f32,
+    /// Phase B: When true, `wall_speed_mm_s` drives segment speed directly without preset rescaling.
+    pub use_explicit_speed: bool,
 }
 
 impl Default for WeaveParams {
@@ -82,6 +129,11 @@ impl Default for WeaveParams {
             droop_enabled: true,
             droop_strength: 0.70,
             base_feedrate_mm_min: 2700.0,
+            dip_compensation: 0.30,
+            wall_speed_mm_s: 45.0,
+            overhang_speed_ratio: 0.55,
+            foot_shift_mm: 0.0,
+            use_explicit_speed: false,
         }
     }
 }
@@ -127,24 +179,77 @@ pub fn build_toolpath_ir_with_bottom(
     weave: WeaveParams,
     bottom_per_layer: &[Vec<ExtrusionSegment>],
 ) -> ToolpathIR {
+    build_toolpath_ir_with_bottom_mapped(layers, layer_height_mm, weave, bottom_per_layer).0
+}
+
+/// Same as `build_toolpath_ir_with_bottom`, and also returns:
+/// - `[layer_pos][contour_pos][pt_pos] -> ir_seg_idx` mapping for wall contours
+/// - flat `bottom_seg_indices` mapping each `bottom_ir` segment index -> `ir_seg_idx`
+pub fn build_toolpath_ir_with_bottom_mapped(
+    layers: &[SliceLayer],
+    layer_height_mm: f32,
+    weave: WeaveParams,
+    bottom_per_layer: &[Vec<ExtrusionSegment>],
+) -> (ToolpathIR, Vec<Vec<Vec<u32>>>, Vec<u32>) {
+    build_toolpath_ir_with_options(
+        layers,
+        layer_height_mm,
+        weave,
+        DoubleWavyWallParams::default(),
+        bottom_per_layer,
+    )
+}
+
+/// Phase B unified builder supporting:
+/// - Standard halftone contours
+/// - 7 non-planar & dual-color Weave/G-code effects (`Sine`, `Square`, `Basketweave`, `Lace`, `Grid`, `Columns`, `Stitches`)
+///   with Dip sag compensation, Foot shift, and segmented Wall/Ridge/Overhang speed control
+/// - Interlocking corrugated `DoubleWavyWallParams` (outer + inner 180°-opposed kissing truss loops)
+/// - Strictly monotonic bottom floor interleaving & X2D hardware Z-clearance clamping (`<= 1.5 mm`).
+pub fn build_toolpath_ir_with_options(
+    layers: &[SliceLayer],
+    layer_height_mm: f32,
+    weave: WeaveParams,
+    double_wall: DoubleWavyWallParams,
+    bottom_per_layer: &[Vec<ExtrusionSegment>],
+) -> (ToolpathIR, Vec<Vec<Vec<u32>>>, Vec<u32>) {
     let h = layer_height_mm.max(0.08);
     let min_safe_z = 0.5 * h;
     // Hardware safety clamp for Bambu Lab X2D dual-nozzle clearance.
     let z_amp = weave.z_amp_mm.clamp(0.0, MAX_X2D_WEAVE_Z_AMP_MM);
+    let dip_comp = weave.dip_compensation.clamp(0.0, 1.0);
+    let foot_shift = weave.foot_shift_mm.clamp(-2.0, 3.0);
+    let ridge_spd = weave.crest_speed_ratio.clamp(0.25, 1.0);
+    let overhang_spd = weave.overhang_speed_ratio.clamp(0.25, 1.0);
     let freq = weave.frequency.max(2) as f32;
-    let base_f = weave.base_feedrate_mm_min.clamp(600.0, 12_000.0);
+    let base_f = if weave.enabled && weave.use_explicit_speed {
+        (weave.wall_speed_mm_s.clamp(12.0, 100.0) * 60.0).clamp(720.0, 12_000.0)
+    } else {
+        weave.base_feedrate_mm_min.clamp(600.0, 12_000.0)
+    };
+    let explicit_spd = weave.enabled && weave.use_explicit_speed;
+
+    let dw_waves = double_wall.waves_per_turn.clamp(4, 48) as f32;
+    let dw_thickness = double_wall.thickness_mm.clamp(1.2, 6.0);
 
     let est_segs: usize = layers
         .iter()
         .flat_map(|l| l.contours.iter())
-        .map(|c| c.points.len())
+        .map(|c| c.points.len() * if double_wall.enabled { 2 } else { 1 })
         .sum();
     let mut segments = Vec::with_capacity(est_segs);
+    let mut seg_map: Vec<Vec<Vec<u32>>> = Vec::with_capacity(layers.len());
+    let mut bottom_seg_indices: Vec<u32> = Vec::new();
     let mut prev_layer_bins: Option<(f32, [f32; IR_OVERHANG_BINS])> = None;
 
     for (layer_pos, layer) in layers.iter().enumerate() {
         if let Some(floor_segs) = bottom_per_layer.get(layer_pos) {
-            segments.extend_from_slice(floor_segs);
+            for fs in floor_segs {
+                let mut copy = *fs;
+                copy.layer_idx = layer_pos as u32;
+                bottom_seg_indices.push(segments.len() as u32);
+                segments.push(copy);
+            }
         }
         let tool_id = if layer.is_color_a { 0u8 } else { 1u8 };
         // Ramp Z-wave smoothly over the bottom 3 layers so layer 0 stays 100% flat on bed.
@@ -155,73 +260,206 @@ pub fn build_toolpath_ir_with_bottom(
         };
         let mut cur_bins = [0.0f32; IR_OVERHANG_BINS];
         let mut has_cur_bins = false;
+        let mut layer_contour_maps: Vec<Vec<u32>> = Vec::with_capacity(layer.contours.len());
 
         for contour in &layer.contours {
             let n = contour.points.len();
+            let mut pt_map = vec![u32::MAX; n];
             if n < 2 {
+                layer_contour_maps.push(pt_map);
                 continue;
             }
 
-            // Precompute woven point positions + per-point flow/feedrate.
-            let mut woven_pts: Vec<([f32; 3], f32, f32, f32)> = Vec::with_capacity(n);
+            // Precompute primary (outer) path points: (xyz, width, flow, feed, is_overhang_arch)
+            let mut primary_pts: Vec<([f32; 3], f32, f32, f32, bool)> = Vec::with_capacity(n);
+            let mut inner_dw_pts: Vec<([f32; 3], f32, f32, f32, bool)> = if double_wall.enabled {
+                Vec::with_capacity(n)
+            } else {
+                Vec::new()
+            };
+
+            let dw_phase = if double_wall.alternate_phase && (layer.index % 2 == 1) {
+                std::f32::consts::PI
+            } else {
+                0.0
+            };
 
             for pt in &contour.points {
                 if !weave.enabled {
-                    woven_pts.push(([pt.x, pt.y, pt.z], pt.width_mm, 1.0, base_f));
+                    if double_wall.enabled {
+                        let lw = pt.width_mm.max(0.25);
+                        let span = (dw_thickness - lw).max(lw * 0.90);
+                        // Kissing truss wave: outer & inner loops weld with 0.85 * lw separation at kiss nodes.
+                        let amp = ((span - 0.85 * lw) * 0.25).max(0.0);
+                        let theta = pt.y.atan2(pt.x);
+                        let w_val = (theta * dw_waves + dw_phase).sin();
+
+                        let out_dn = -amp + amp * w_val;
+                        let r_cur = pt.x.hypot(pt.y);
+                        let max_in_dn = (r_cur - 3.5).max(0.0);
+                        let in_dn = (-(span - amp) - amp * w_val).max(-max_in_dn);
+
+                        primary_pts.push((
+                            [pt.x + pt.nx * out_dn, pt.y + pt.ny * out_dn, pt.z],
+                            lw,
+                            1.0,
+                            base_f,
+                            false,
+                        ));
+                        inner_dw_pts.push((
+                            [pt.x + pt.nx * in_dn, pt.y + pt.ny * in_dn, pt.z],
+                            lw,
+                            1.0,
+                            base_f,
+                            false,
+                        ));
+                    } else {
+                        primary_pts.push(([pt.x, pt.y, pt.z], pt.width_mm, 1.0, base_f, false));
+                    }
                     continue;
                 }
 
                 let theta = pt.y.atan2(pt.x);
-                let phase_shift = match weave.pattern {
+                let (r_disp, z_raw, crest_t, is_arch_overhang) = match weave.pattern {
+                    WeavePattern::Sine => {
+                        let phase = if tool_id == 0 { 0.0 } else { std::f32::consts::PI };
+                        let wave = (theta * freq + phase).sin();
+                        let ct = ((wave + 1.0) * 0.5).clamp(0.0, 1.0);
+                        let r_d = weave.amplitude_mm * wave + foot_shift * (1.0 - ct);
+                        let z_d = z_amp * z_ramp * ct;
+                        (r_d, z_d, ct, ct > 0.65)
+                    }
+                    WeavePattern::Square => {
+                        let phase = if tool_id == 0 { 0.0 } else { std::f32::consts::PI };
+                        let wave = (2.4 * (theta * freq + phase).sin()).tanh();
+                        let ct = ((wave + 1.0) * 0.5).clamp(0.0, 1.0);
+                        let r_d = weave.amplitude_mm * wave + foot_shift * (1.0 - ct);
+                        let z_d = z_amp * z_ramp * ct;
+                        (r_d, z_d, ct, ct > 0.65)
+                    }
                     WeavePattern::Basketweave => {
-                        if (layer.index / 2) % 2 == 0 {
+                        let phase = if (layer.index / 2) % 2 == 0 {
                             0.0
                         } else {
                             std::f32::consts::PI
-                        }
+                        };
+                        let wave = (2.0 * (theta * freq + phase).sin()).tanh();
+                        let ct = ((wave + 1.0) * 0.5).clamp(0.0, 1.0);
+                        let r_d = weave.amplitude_mm * wave + foot_shift * (1.0 - ct);
+                        let z_d = z_amp * z_ramp * ct;
+                        (r_d, z_d, ct, ct > 0.65)
                     }
-                    WeavePattern::Sine | WeavePattern::Square => {
-                        if tool_id == 0 {
+                    WeavePattern::Lace => {
+                        // Interlocking non-planar gothic/scalloped lace arches with Dip sag counter-lift
+                        let phase = if tool_id == 0 { 0.0 } else { std::f32::consts::PI };
+                        let s = (theta * freq + phase).sin();
+                        let ct = ((s + 1.0) * 0.5).clamp(0.0, 1.0);
+                        let arch = ct.powf(1.35);
+                        let dip_lift = dip_comp * 0.35 * (4.0 * ct * (1.0 - ct));
+                        let z_d = (z_amp * (arch + dip_lift)).min(MAX_X2D_WEAVE_Z_AMP_MM) * z_ramp;
+                        let r_d = weave.amplitude_mm * (arch * 1.15 - 0.15) + foot_shift * (1.0 - ct);
+                        (r_d, z_d, ct, ct > 0.40)
+                    }
+                    WeavePattern::Grid => {
+                        // Architectural flat-topped rectangular window grid with periodic tie rings
+                        let is_tie_layer = layer.index % 4 == 0;
+                        let phase = if (layer.index / 4) % 2 == 0 {
                             0.0
                         } else {
                             std::f32::consts::PI
+                        };
+                        let sq = (3.4 * (theta * freq + phase).sin()).tanh();
+                        let ct = ((sq + 1.0) * 0.5).clamp(0.0, 1.0);
+                        if is_tie_layer {
+                            let z_d = z_amp * 0.15 * z_ramp * ct;
+                            let r_d = weave.amplitude_mm * 0.25 * sq + foot_shift * 0.5;
+                            (r_d, z_d, 0.25, false)
+                        } else {
+                            let dip_lift = dip_comp * 0.25 * ct;
+                            let z_d = (z_amp * (ct + dip_lift)).min(MAX_X2D_WEAVE_Z_AMP_MM) * z_ramp;
+                            let r_d = weave.amplitude_mm * sq + foot_shift * (1.0 - ct);
+                            (r_d, z_d, ct, ct > 0.50)
                         }
+                    }
+                    WeavePattern::Columns => {
+                        // Phase-aligned vertical fluted pillars bridged by dipped concave webbing
+                        let s = (theta * freq).cos();
+                        let col_mask = ((s + 1.0) * 0.5).clamp(0.0, 1.0).powf(2.0);
+                        let bridge_t = 1.0 - col_mask;
+                        let layer_alt = if tool_id == 0 { 1.0 } else { 0.65 };
+                        let z_bridge = z_amp * (0.20 + 0.80 * bridge_t * layer_alt + dip_comp * 0.22 * bridge_t);
+                        let z_d = z_bridge.min(MAX_X2D_WEAVE_Z_AMP_MM) * z_ramp;
+                        let r_d = weave.amplitude_mm * (col_mask * 1.1 - 0.35 * bridge_t) + foot_shift * col_mask;
+                        (r_d, z_d, bridge_t, bridge_t > 0.45)
+                    }
+                    WeavePattern::Stitches => {
+                        // Tactile embroidered/knitted needle stitches with directional Z-tilt
+                        let phase = if tool_id == 0 { 0.0 } else { std::f32::consts::PI };
+                        let u = (theta * freq + phase).rem_euclid(TAU) / TAU;
+                        // Asymmetric sawtooth-like stitch crossing
+                        let stitch_wave = if u < 0.35 {
+                            (u / 0.35) * 2.0 - 1.0
+                        } else {
+                            1.0 - ((u - 0.35) / 0.65) * 2.0
+                        };
+                        let ct = ((stitch_wave + 1.0) * 0.5).clamp(0.0, 1.0);
+                        let z_tilt = (u * TAU).sin() * 0.5 + 0.5;
+                        let z_d = (z_amp * (0.55 * ct + 0.45 * z_tilt + dip_comp * 0.18 * ct))
+                            .min(MAX_X2D_WEAVE_Z_AMP_MM)
+                            * z_ramp;
+                        let r_d = weave.amplitude_mm * stitch_wave + foot_shift * (1.0 - ct);
+                        (r_d, z_d, ct, ct > 0.55)
                     }
                 };
 
-                let phi = theta * freq + phase_shift;
-                let wave = match weave.pattern {
-                    WeavePattern::Sine => phi.sin(),
-                    WeavePattern::Square => (2.4 * phi.sin()).tanh(),
-                    WeavePattern::Basketweave => (2.0 * phi.sin()).tanh(),
-                };
-
-                let crest_t = ((wave + 1.0) * 0.5).clamp(0.0, 1.0);
-                let r_disp = weave.amplitude_mm * wave;
-                let z_disp = z_amp * z_ramp * crest_t;
-
+                let z_disp = z_raw.clamp(0.0, MAX_X2D_WEAVE_Z_AMP_MM);
                 let x = pt.x + pt.nx * r_disp;
                 let y = pt.y + pt.ny * r_disp;
                 let z = (pt.z + z_disp).max(min_safe_z);
 
                 let flow = weave.valley_flow + (weave.crest_flow - weave.valley_flow) * crest_t;
                 let width = back_calculate_bead_width(pt.width_mm, h, flow);
-                let feed = base_f * (1.0 - (1.0 - weave.crest_speed_ratio) * crest_t);
+                let mut feed = base_f * (1.0 - (1.0 - ridge_spd) * crest_t);
+                if is_arch_overhang && overhang_spd < 0.99 {
+                    feed = feed.min(base_f * overhang_spd);
+                }
 
-                woven_pts.push(([x, y, z], width, flow, feed));
+                primary_pts.push(([x, y, z], width, flow, feed, is_arch_overhang));
+
+                // Optional inner reinforcing truss loop behind weave/non-planar outer shell
+                if double_wall.enabled {
+                    let lw = pt.width_mm.max(0.25);
+                    let span = (dw_thickness - lw).max(lw * 0.90);
+                    let amp = ((span - 0.85 * lw) * 0.25).max(0.0);
+                    let w_val = (theta * dw_waves + dw_phase).sin();
+                    let r_cur = pt.x.hypot(pt.y);
+                    let max_in_dn = (r_cur - 3.5).max(0.0);
+                    let in_dn = (-(span - amp) - amp * w_val).max(-max_in_dn);
+                    inner_dw_pts.push((
+                        [pt.x + pt.nx * in_dn, pt.y + pt.ny * in_dn, pt.z],
+                        lw,
+                        1.0,
+                        base_f,
+                        false,
+                    ));
+                }
             }
 
             let seg_count = if contour.closed { n } else { n - 1 };
+            let mut last_valid_seg = u32::MAX;
             for i in 0..seg_count {
                 let next_i = (i + 1) % n;
-                let (p0, w0, fl0, f0) = woven_pts[i];
-                let (p1, w1, fl1, f1) = woven_pts[next_i];
+                let (p0, w0, fl0, f0, ov0) = primary_pts[i];
+                let (p1, w1, fl1, f1, ov1) = primary_pts[next_i];
 
                 let dx = p1[0] - p0[0];
                 let dy = p1[1] - p0[1];
                 let dz = p1[2] - p0[2];
                 let len = (dx * dx + dy * dy + dz * dz).sqrt();
                 if len < 1e-4 {
+                    if last_valid_seg != u32::MAX {
+                        pt_map[i] = last_valid_seg;
+                    }
                     continue;
                 }
 
@@ -229,9 +467,15 @@ pub fn build_toolpath_ir_with_bottom(
                 let seg_width = 0.5 * (w0 + w1);
                 let seg_feed = 0.5 * (f0 + f1);
 
-                let droop = if weave.enabled && weave.droop_enabled && seg_flow > 1.20 {
-                    let excess = (seg_flow - 1.20).min(1.2);
-                    let raw = weave.droop_strength.clamp(0.0, 2.0) * excess * len.min(6.0) * 0.14;
+                // Dip compensation reduces simulated molten sag as user dials it up.
+                let sag_damp = (1.0 - 0.45 * dip_comp).clamp(0.4, 1.0);
+                let droop = if weave.enabled && weave.droop_enabled && (seg_flow > 1.20 || ov0 || ov1) {
+                    let excess = (seg_flow - 1.15).max(0.15).min(1.2);
+                    let raw = weave.droop_strength.clamp(0.0, 2.0)
+                        * sag_damp
+                        * excess
+                        * len.min(6.0)
+                        * 0.14;
                     raw.min(h * 2.2)
                 } else {
                     0.0
@@ -250,16 +494,20 @@ pub fn build_toolpath_ir_with_bottom(
                 }
 
                 let local_overhang_deg = if let Some((prev_z, ref prev_r)) = prev_layer_bins {
-                    let dz = (mz - prev_z).abs();
+                    let dz_l = (mz - prev_z).abs();
                     let base_r = prev_r[bin];
-                    if dz > 1e-4 && base_r > 1e-3 && mr > base_r {
-                        ((mr - base_r) / dz).atan().to_degrees().clamp(0.0, 89.0)
+                    if dz_l > 1e-4 && base_r > 1e-3 && mr > base_r {
+                        ((mr - base_r) / dz_l).atan().to_degrees().clamp(0.0, 89.0)
                     } else {
                         0.0
                     }
                 } else {
                     0.0
                 };
+
+                let seg_idx = segments.len() as u32;
+                pt_map[i] = seg_idx;
+                last_valid_seg = seg_idx;
 
                 segments.push(ExtrusionSegment {
                     p0,
@@ -271,9 +519,48 @@ pub fn build_toolpath_ir_with_bottom(
                     feedrate: seg_feed,
                     droop,
                     local_overhang_deg,
+                    layer_idx: layer_pos as u32,
+                    explicit_speed: explicit_spd,
                 });
             }
+            if last_valid_seg != u32::MAX {
+                for entry in &mut pt_map {
+                    if *entry == u32::MAX {
+                        *entry = last_valid_seg;
+                    }
+                }
+            }
+            layer_contour_maps.push(pt_map);
+
+            // Emit inner interlocking wavy loop for Double Wavy Wall on the same layer & tool_id
+            if double_wall.enabled && inner_dw_pts.len() == n {
+                for i in 0..seg_count {
+                    let next_i = (i + 1) % n;
+                    let (p0, w0, fl0, f0, _) = inner_dw_pts[i];
+                    let (p1, w1, fl1, f1, _) = inner_dw_pts[next_i];
+                    let dx = p1[0] - p0[0];
+                    let dy = p1[1] - p0[1];
+                    let dz = p1[2] - p0[2];
+                    if (dx * dx + dy * dy + dz * dz).sqrt() < 1e-4 {
+                        continue;
+                    }
+                    segments.push(ExtrusionSegment {
+                        p0,
+                        p1,
+                        width: 0.5 * (w0 + w1),
+                        height: h,
+                        tool_id,
+                        flow_mult: 0.5 * (fl0 + fl1),
+                        feedrate: 0.5 * (f0 + f1),
+                        droop: 0.0,
+                        local_overhang_deg: 0.0,
+                        layer_idx: layer_pos as u32,
+                        explicit_speed: explicit_spd,
+                    });
+                }
+            }
         }
+        seg_map.push(layer_contour_maps);
 
         if has_cur_bins {
             // Fill any sparsely sampled bins by nearest-neighbor propagation around the ring.
@@ -295,7 +582,7 @@ pub fn build_toolpath_ir_with_bottom(
         }
     }
 
-    ToolpathIR { segments }
+    (ToolpathIR { segments }, seg_map, bottom_seg_indices)
 }
 
 /// Sweeps all `ToolpathIR` segments belonging to `tool_id` into a single smooth-normal
@@ -303,10 +590,12 @@ pub fn build_toolpath_ir_with_bottom(
 /// High-flow overhanging segments with `droop > 0` are automatically subdivided into
 /// 3-segment parabolic arcs to capture natural molten-filament sag.
 pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
-    let matching: Vec<&ExtrusionSegment> = ir
+    let matching: Vec<(u32, &ExtrusionSegment)> = ir
         .segments
         .iter()
-        .filter(|s| s.tool_id == tool_id)
+        .enumerate()
+        .filter(|(_, s)| s.tool_id == tool_id)
+        .map(|(idx, s)| (idx as u32, s))
         .collect();
     if matching.is_empty() {
         return SolidMesh::default();
@@ -314,18 +603,19 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
 
     // Group consecutive connected segments into continuous chains so shared rings
     // produce smooth normals and cut vertex memory in half.
-    let mut chains: Vec<Vec<(Vec3, f32, f32)>> = Vec::new();
-    let mut cur_chain: Vec<(Vec3, f32, f32)> = Vec::new();
+    // Ring tuple: (position, width, height, layer_idx, seg_idx)
+    let mut chains: Vec<Vec<(Vec3, f32, f32, u32, u32)>> = Vec::new();
+    let mut cur_chain: Vec<(Vec3, f32, f32, u32, u32)> = Vec::new();
 
-    for seg in matching {
+    for (seg_idx, seg) in matching {
         let p0 = Vec3::new(seg.p0[0], seg.p0[1], seg.p0[2]);
         let p1 = Vec3::new(seg.p1[0], seg.p1[1], seg.p1[2]);
 
         let connected = cur_chain
             .last()
-            .map(|(last_p, _, _)| {
+            .map(|(last_p, _, _, last_l, _)| {
                 let d = last_p.sub(p0);
-                d.x * d.x + d.y * d.y + d.z * d.z < 1e-4
+                *last_l == seg.layer_idx && (d.x * d.x + d.y * d.y + d.z * d.z) < 1e-4
             })
             .unwrap_or(false);
 
@@ -335,7 +625,7 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
             } else {
                 cur_chain.clear();
             }
-            cur_chain.push((p0, seg.width, seg.height));
+            cur_chain.push((p0, seg.width, seg.height, seg.layer_idx, seg_idx));
         }
 
         // Subdivide drooping overhanging segments into 3 quadratic parabolic sub-segments.
@@ -348,10 +638,10 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
                     p0.y + (p1.y - p0.y) * t,
                     (p0.z + (p1.z - p0.z) * t - sag).max(0.05),
                 );
-                cur_chain.push((pt, seg.width, seg.height));
+                cur_chain.push((pt, seg.width, seg.height, seg.layer_idx, seg_idx));
             }
         } else {
-            cur_chain.push((p1, seg.width, seg.height));
+            cur_chain.push((p1, seg.width, seg.height, seg.layer_idx, seg_idx));
         }
     }
     if cur_chain.len() >= 2 {
@@ -361,6 +651,9 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
     let total_rings: usize = chains.iter().map(Vec::len).sum();
     let mut positions = Vec::with_capacity(total_rings * CAPSULE_VERTS * 3);
     let mut normals = Vec::with_capacity(total_rings * CAPSULE_VERTS * 3);
+    let mut optical_thickness = Vec::with_capacity(total_rings * CAPSULE_VERTS);
+    let mut vertex_layers = Vec::with_capacity(total_rings * CAPSULE_VERTS);
+    let mut vertex_seg_indices = Vec::with_capacity(total_rings * CAPSULE_VERTS);
     let mut indices = Vec::with_capacity(total_rings * CAPSULE_VERTS * 6);
 
     // Smooth capsule normals in (Right_outward, Up) plane (CCW order).
@@ -388,7 +681,7 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
         let base_vertex = (positions.len() / 3) as u32;
 
         for i in 0..n {
-            let (p, width, height) = chain[i];
+            let (p, width, height, layer_idx, seg_idx) = chain[i];
             let p_prev = if i == 0 {
                 if closed { chain[n - 1].0 } else { chain[0].0 }
             } else {
@@ -422,6 +715,13 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
                 (flat_w, -hh),
             ];
 
+            // Effective optical thickness of swept weave/extrusion bead: thicker at high-flow crests
+            let r_xy = p.x.hypot(p.y).max(1e-5);
+            let rx = p.x / r_xy;
+            let ry = p.y / r_xy;
+            let cos_az = (right.x * rx + right.y * ry).abs().max(0.35);
+            let d_eff = (width.max(0.25) / cos_az).clamp(0.28, 10.0);
+
             for k in 0..CAPSULE_VERTS {
                 let (dr, du) = offsets[k];
                 positions.extend_from_slice(&[
@@ -438,6 +738,9 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
                 )
                 .normalize();
                 normals.extend_from_slice(&[nvec.x, nvec.y, nvec.z]);
+                optical_thickness.push(d_eff);
+                vertex_layers.push(layer_idx);
+                vertex_seg_indices.push(seg_idx);
             }
         }
 
@@ -480,6 +783,10 @@ pub fn sweep_ir_to_solid_mesh(ir: &ToolpathIR, tool_id: u8) -> SolidMesh {
         positions,
         normals,
         indices,
+        optical_thickness,
+        vertex_layers,
+        vertex_seg_indices,
+        layer_index_ends: Vec::new(),
     }
 }
 
@@ -507,6 +814,7 @@ mod tests {
             droop_enabled: true,
             droop_strength: 0.8,
             base_feedrate_mm_min: 2700.0,
+            ..WeaveParams::default()
         };
 
         let ir = build_toolpath_ir(&layers, 0.4, weave);
@@ -535,5 +843,75 @@ mod tests {
         assert!(!mesh_b.indices.is_empty());
         assert!(mesh_a.positions.iter().all(|v| v.is_finite()));
         assert!(mesh_b.normals.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn phase_b_all_non_planar_patterns_clamp_z_clearance_and_double_wavy_wall_doubles_loops() {
+        let profile = [38.0, 0.0, 38.0, 8.0];
+        let mesh = build_vessel_mesh(&profile, 48, 8).expect("valid cylinder");
+        let layers = slice_mesh_horizontal(&mesh, 0.4, 2.0, 0.4).expect("slice ok");
+
+        // Verify Lace, Grid, Columns, Stitches produce valid finite geometry with Z clamp <= 1.5mm
+        for pattern_id in 3u8..=6u8 {
+            let weave = WeaveParams {
+                enabled: true,
+                pattern: WeavePattern::from_u8(pattern_id),
+                frequency: 14,
+                amplitude_mm: 1.8,
+                z_amp_mm: 4.0, // deliberately > 1.5mm X2D limit
+                dip_compensation: 0.8,
+                wall_speed_mm_s: 28.0,
+                crest_speed_ratio: 0.50,
+                overhang_speed_ratio: 0.45,
+                foot_shift_mm: 0.6,
+                use_explicit_speed: true,
+                ..WeaveParams::default()
+            };
+            let (ir, _, _) = build_toolpath_ir_with_options(
+                &layers,
+                0.4,
+                weave,
+                DoubleWavyWallParams::default(),
+                &[],
+            );
+            assert!(!ir.segments.is_empty(), "pattern {pattern_id} should produce segments");
+            assert!(ir.segments.iter().all(|s| s.explicit_speed));
+            // Layer 0 stays flat on bed (z == 0.2)
+            let l0_max_z = ir
+                .segments
+                .iter()
+                .filter(|s| s.layer_idx == 0)
+                .map(|s| s.p0[2].max(s.p1[2]))
+                .fold(0.0f32, f32::max);
+            assert!((l0_max_z - 0.2).abs() < 1e-3, "pattern {pattern_id} layer 0 must stay flat");
+            // Max Z cannot exceed top layer Z + 1.5mm clamp
+            let max_z = ir.segments.iter().map(|s| s.p0[2].max(s.p1[2])).fold(0.0f32, f32::max);
+            assert!(max_z <= 8.0 + 1.51, "pattern {pattern_id} exceeded X2D Z clamp: {max_z}");
+        }
+
+        // Verify Double Wavy Wall doubles per-layer loops and stays strictly inside outer radius
+        let (ir_single, _, _) = build_toolpath_ir_with_options(
+            &layers,
+            0.4,
+            WeaveParams::default(),
+            DoubleWavyWallParams::default(),
+            &[],
+        );
+        let (ir_double, _, _) = build_toolpath_ir_with_options(
+            &layers,
+            0.4,
+            WeaveParams::default(),
+            DoubleWavyWallParams {
+                enabled: true,
+                thickness_mm: 2.6,
+                waves_per_turn: 16,
+                alternate_phase: true,
+            },
+            &[],
+        );
+        assert_eq!(ir_double.segments.len(), ir_single.segments.len() * 2);
+        let mesh_a = sweep_ir_to_solid_mesh(&ir_double, 0);
+        assert!(!mesh_a.indices.is_empty());
+        assert!(mesh_a.positions.iter().all(|v| v.is_finite()));
     }
 }

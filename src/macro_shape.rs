@@ -606,6 +606,7 @@ fn resample_and_recompute_normals(
             nx,
             ny,
             width_mm,
+            extra_depth_mm: 0.0,
         });
     }
 
@@ -693,13 +694,37 @@ pub fn apply_macro_shape(
                 has_bins = true;
             }
 
-            let resampled = resample_and_recompute_normals(
+            let mut resampled = resample_and_recompute_normals(
                 &dense_xy,
                 layer.z_mm,
                 width_mm,
                 resample_spacing_mm,
                 fixed_ring_count,
             );
+            let amp_abs = params.amplitude_mm.abs();
+            for pt in &mut resampled.points {
+                let theta = pt.y.atan2(pt.x).rem_euclid(TAU);
+                let r_pt = pt.x.hypot(pt.y).max(1e-6);
+                let rx = pt.x / r_pt;
+                let ry = pt.y / r_pt;
+                // Horizontal obliquity: folds/flutes tilted away from radial ray lengthen optical path
+                let cos_az = (pt.nx * rx + pt.ny * ry).abs().max(0.35);
+                let az_extra = (1.0 / cos_az - 1.0) * 0.48;
+                let f_fam = if params.family != ShapeFamily::PureBase && amp_abs > 1e-4 {
+                    evaluate_family(theta + fam_tau * u, u, &params)
+                } else {
+                    0.0
+                };
+                // Macro ribs/folds & bamboo node constrictions modulate optical thickness:
+                // thick crests & constricted nodes darken; thin recessed valleys transmit brightly.
+                let rib_depth = if params.family == ShapeFamily::BambooNodes {
+                    // In BambooNodes, inward node grooves (`f_fam < 0`) compress & thicken the wall ring.
+                    ((-f_fam).max(0.0) * 0.70 + f_fam.max(0.0) * 0.28) * amp_abs * env
+                } else {
+                    (f_fam * 0.42 * params.amplitude_mm * env).clamp(-0.65, 6.0)
+                };
+                pt.extra_depth_mm = (rib_depth + az_extra).clamp(-0.65, 8.0);
+            }
             out_contours.push(resampled);
         }
 

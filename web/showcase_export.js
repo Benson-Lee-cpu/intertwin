@@ -245,13 +245,14 @@ export class TurntableRecorder {
   start({ resolution, durationSec, fps, hideGrid, onProgress, onComplete, onError }) {
     if (this.recording) return;
 
+    const isEn = document.documentElement.lang === "en";
     const format = detectSupportedVideoFormat();
     if (!format) {
-      onError?.("此瀏覽器不支援 MediaRecorder 影片錄製");
+      onError?.(isEn ? "MediaRecorder video recording is not supported in this browser" : "此瀏覽器不支援 MediaRecorder 影片錄製");
       return;
     }
     if (typeof this.renderer.domElement.captureStream !== "function") {
-      onError?.("此瀏覽器不支援 canvas.captureStream()");
+      onError?.(isEn ? "canvas.captureStream() is not supported in this browser" : "此瀏覽器不支援 canvas.captureStream()");
       return;
     }
 

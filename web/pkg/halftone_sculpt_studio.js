@@ -190,6 +190,32 @@ export class StudioEngine {
         return v1;
     }
     /**
+     * Returns Phase A toolpath diagnostics summary & per-layer scrubber metadata.
+     * @returns {any}
+     */
+    get_diagnostics_summary() {
+        const ret = wasm.studioengine_get_diagnostics_summary(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Returns the unified PBR + Beer-Lambert optical profile for any filament key
+     * (`pla_basic`, `petg_translucent`, `matte_pla`, `silk_pla`, `pla_wood`, `pla_cf`, `pa6_cf`).
+     * @param {string} material_key
+     * @returns {any}
+     */
+    get_filament_optical_profile(material_key) {
+        const ptr0 = passStringToWasm0(material_key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.studioengine_get_filament_optical_profile(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
      * Returns the active grayscale texture dimensions `[width, height]`.
      * @returns {Uint32Array}
      */
@@ -210,6 +236,48 @@ export class StudioEngine {
         return v1;
     }
     /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `sliceLinesA` (`2` vertices per segment).
+     * @param {number} mode
+     * @returns {Float32Array}
+     */
+    get_line_diag_colors_a(mode) {
+        const ret = wasm.studioengine_get_line_diag_colors_a(this.__wbg_ptr, mode);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `sliceLinesB` (`2` vertices per segment).
+     * @param {number} mode
+     * @returns {Float32Array}
+     */
+    get_line_diag_colors_b(mode) {
+        const ret = wasm.studioengine_get_line_diag_colors_b(this.__wbg_ptr, mode);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Cumulative line-vertex counts per layer for O(1) Layer Scrubber `setDrawRange` on `sliceLinesA`.
+     * @returns {Uint32Array}
+     */
+    get_line_layer_vertex_ends_a() {
+        const ret = wasm.studioengine_get_line_layer_vertex_ends_a(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Cumulative line-vertex counts per layer for O(1) Layer Scrubber `setDrawRange` on `sliceLinesB`.
+     * @returns {Uint32Array}
+     */
+    get_line_layer_vertex_ends_b() {
+        const ret = wasm.studioengine_get_line_layer_vertex_ends_b(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * @returns {Float32Array}
      */
     get_mesh_normals() {
@@ -219,7 +287,7 @@ export class StudioEngine {
         return v1;
     }
     /**
-     * Base input mesh buffers.
+     * Base input mesh buffers (respecting `flipped_z` orientation).
      * @returns {Float32Array}
      */
     get_mesh_positions() {
@@ -241,7 +309,7 @@ export class StudioEngine {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
-     * Centerline slice buffers (falls back to `ToolpathIR` segments in Weave / Imported G-code modes).
+     * Centerline slice buffers (sorted monotonically by layer for O(1) Layer Scrubber & diagnostics).
      * @returns {Float32Array}
      */
     get_slice_segments_a() {
@@ -255,6 +323,29 @@ export class StudioEngine {
      */
     get_slice_segments_b() {
         const ret = wasm.studioengine_get_slice_segments_b(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `solid_a`.
+     * `mode`: `1 = Speed heatmap`, `2 = Slowdown cause map`.
+     * @param {number} mode
+     * @returns {Float32Array}
+     */
+    get_solid_diag_colors_a(mode) {
+        const ret = wasm.studioengine_get_solid_diag_colors_a(this.__wbg_ptr, mode);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Per-vertex diagnostic RGB buffer (`[r, g, b, ...]`) for `solid_b`.
+     * @param {number} mode
+     * @returns {Float32Array}
+     */
+    get_solid_diag_colors_b(mode) {
+        const ret = wasm.studioengine_get_solid_diag_colors_b(this.__wbg_ptr, mode);
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
@@ -278,6 +369,26 @@ export class StudioEngine {
         return v1;
     }
     /**
+     * Cumulative triangle-index counts per layer for O(1) Layer Scrubber `setDrawRange` on `solid_a`.
+     * @returns {Uint32Array}
+     */
+    get_solid_layer_index_ends_a() {
+        const ret = wasm.studioengine_get_solid_layer_index_ends_a(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Cumulative triangle-index counts per layer for O(1) Layer Scrubber `setDrawRange` on `solid_b`.
+     * @returns {Uint32Array}
+     */
+    get_solid_layer_index_ends_b() {
+        const ret = wasm.studioengine_get_solid_layer_index_ends_b(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * @returns {Float32Array}
      */
     get_solid_normals_a() {
@@ -291,6 +402,24 @@ export class StudioEngine {
      */
     get_solid_normals_b() {
         const ret = wasm.studioengine_get_solid_normals_b(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_solid_optical_thickness_a() {
+        const ret = wasm.studioengine_get_solid_optical_thickness_a(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get_solid_optical_thickness_b() {
+        const ret = wasm.studioengine_get_solid_optical_thickness_b(this.__wbg_ptr);
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
@@ -336,6 +465,13 @@ export class StudioEngine {
             throw takeFromExternrefTable0(ret[1]);
         }
         return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * @returns {boolean}
+     */
+    is_flipped_upside_down() {
+        const ret = wasm.studioengine_is_flipped_upside_down(this.__wbg_ptr);
+        return ret !== 0;
     }
     /**
      * Generates a Bambu Lab X2D 4-zone Step-Depth Calibration Coupon (25% / 40% / 55% / 70% nozzle).
@@ -485,6 +621,16 @@ export class StudioEngine {
         wasm.studioengine_set_cooling_config(this.__wbg_ptr, turbo_mode, part_fan_pct, aux_fan_pct, overhang_boost, overhang_threshold_deg, overhang_slowdown_pct, disable_first_layers);
     }
     /**
+     * Phase B: Configures corrugated interlocking `Double wavy wall` parameters.
+     * @param {boolean} enabled
+     * @param {number} thickness_mm
+     * @param {number} waves_per_turn
+     * @param {boolean} alternate_phase
+     */
+    set_double_wavy_wall(enabled, thickness_mm, waves_per_turn, alternate_phase) {
+        wasm.studioengine_set_double_wavy_wall(this.__wbg_ptr, enabled, thickness_mm, waves_per_turn, alternate_phase);
+    }
+    /**
      * Updates filament material keys for T0 (Color A) and T1 (Color B) to compute accurate
      * density-based gram weights and per-material optical absorption multipliers.
      * @param {string} material_a
@@ -508,6 +654,16 @@ export class StudioEngine {
             throw takeFromExternrefTable0(ret[1]);
         }
         return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Toggles upside-down 180° print orientation (`Flip the piece`).
+     * Caller should re-slice immediately so overhangs, safety guards, and exports update.
+     * @param {boolean} flipped
+     * @returns {boolean}
+     */
+    set_flip_upside_down(flipped) {
+        const ret = wasm.studioengine_set_flip_upside_down(this.__wbg_ptr, flipped);
+        return ret !== 0;
     }
     /**
      * Loads an 8-bit grayscale image buffer (`width * height` bytes) for halftone sampling.
@@ -559,6 +715,18 @@ export class StudioEngine {
      */
     set_macro_shape_params(cross_section_mode, squareness, polygon_sides, polygon_rounding, global_twist_turns, family_mode, amplitude_mm, freq_x, freq_z, sharpness, family_twist_turns, base_fade_mm, rim_fade_mm) {
         wasm.studioengine_set_macro_shape_params(this.__wbg_ptr, cross_section_mode, squareness, polygon_sides, polygon_rounding, global_twist_turns, family_mode, amplitude_mm, freq_x, freq_z, sharpness, family_twist_turns, base_fade_mm, rim_fade_mm);
+    }
+    /**
+     * Sets the target minimum layer cooling time (seconds) for Slowdown diagnostics.
+     * @param {number} sec
+     * @returns {any}
+     */
+    set_min_layer_time_sec(sec) {
+        const ret = wasm.studioengine_set_min_layer_time_sec(this.__wbg_ptr, sec);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
     }
     /**
      * Configures watertight perforation / open-pore cutout parameters.
@@ -617,6 +785,19 @@ export class StudioEngine {
         wasm.studioengine_set_sculpt_params(this.__wbg_ptr, non_planar_amp_mm, non_planar_freq, non_planar_twist, every_n_points, every_n_layers, pattern_spiral_shift, pattern_push_mm, pattern_width_boost_mm);
     }
     /**
+     * Phase B: Configures advanced non-planar G-code effect controls
+     * (`Dip` sag compensation, segmented `Wall / Ridge / Overhang` speed, and `Foot shift`).
+     * @param {number} dip_compensation
+     * @param {number} wall_speed_mm_s
+     * @param {number} ridge_speed_ratio
+     * @param {number} overhang_speed_ratio
+     * @param {number} foot_shift_mm
+     * @param {boolean} use_explicit_speed
+     */
+    set_weave_advanced_params(dip_compensation, wall_speed_mm_s, ridge_speed_ratio, overhang_speed_ratio, foot_shift_mm, use_explicit_speed) {
+        wasm.studioengine_set_weave_advanced_params(this.__wbg_ptr, dip_compensation, wall_speed_mm_s, ridge_speed_ratio, overhang_speed_ratio, foot_shift_mm, use_explicit_speed);
+    }
+    /**
      * Configures Dual-Color Weave / Knit toolpath IR parameters (Phase 8.1).
      * `z_amp_mm` is strictly clamped to `<= 1.5 mm` for Bambu Lab X2D dual-nozzle clearance.
      * @param {boolean} enabled
@@ -660,6 +841,17 @@ export class StudioEngine {
     stamp_brush_proxy(cx, cy, cz, radius_mm, strength_mm, mode) {
         const ret = wasm.studioengine_stamp_brush_proxy(this.__wbg_ptr, cx, cy, cz, radius_mm, strength_mm, mode);
         return ret >>> 0;
+    }
+    /**
+     * Computes physics-based Bambu Lab X2D print recipe recommendations (`Suggest ideal`).
+     * @returns {any}
+     */
+    suggest_ideal_print_settings() {
+        const ret = wasm.studioengine_suggest_ideal_print_settings(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
     }
     /**
      * @param {number} count
