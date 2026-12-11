@@ -3,6 +3,92 @@ use std::borrow::Cow;
 
 const PROXY_MAX_LAYERS: usize = 72;
 pub const PROXY_RING_PTS: usize = 96;
+pub const CAGE_RINGS: usize = 4;
+pub const CAGE_POINTS: usize = 8;
+pub const CAGE_TOTAL_POINTS: usize = CAGE_RINGS * CAGE_POINTS;
+
+/// Phase C: Lightweight 4-ring × 8-point global cylindrical lattice cage deformation.
+/// Coexists non-destructively with interactive 3D Clay Brushes (`stamps` apply cleanly on top).
+#[derive(Debug, Clone, Copy)]
+pub struct CageParams {
+    pub enabled: bool,
+    /// `0.0` = crisp linear facet interpolation, `1.0` = silky Catmull-Rom cubic interpolation.
+    pub edge_smoothness: f32,
+    /// Flat row-major `[ring * 8 + pt]` radial offsets in mm (`-30.0..=30.0`).
+    pub offsets_mm: [f32; CAGE_TOTAL_POINTS],
+}
+
+impl Default for CageParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            edge_smoothness: 0.75,
+            offsets_mm: [0.0; CAGE_TOTAL_POINTS],
+        }
+    }
+}
+
+impl CageParams {
+    pub fn is_active(&self) -> bool {
+        self.enabled && self.offsets_mm.iter().any(|&v| v.abs() > 1e-4)
+    }
+
+    fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+        let t2 = t * t;
+        let t3 = t2 * t;
+        0.5 * ((2.0 * p1)
+            + (-p0 + p2) * t
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+            + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+    }
+
+    fn sample_ring(&self, ring: usize, theta: f32, smooth: f32) -> f32 {
+        let base = ring.min(CAGE_RINGS - 1) * CAGE_POINTS;
+        let tau = std::f32::consts::TAU;
+        let pos = (theta.rem_euclid(tau) / tau) * (CAGE_POINTS as f32);
+        let i1 = (pos.floor() as usize) % CAGE_POINTS;
+        let t = (pos - pos.floor()).clamp(0.0, 1.0);
+        let i0 = (i1 + CAGE_POINTS - 1) % CAGE_POINTS;
+        let i2 = (i1 + 1) % CAGE_POINTS;
+        let i3 = (i1 + 2) % CAGE_POINTS;
+
+        let v0 = self.offsets_mm[base + i0];
+        let v1 = self.offsets_mm[base + i1];
+        let v2 = self.offsets_mm[base + i2];
+        let v3 = self.offsets_mm[base + i3];
+
+        let lin = v1 + (v2 - v1) * t;
+        let cub = Self::catmull_rom(v0, v1, v2, v3, t);
+        lin * (1.0 - smooth) + cub * smooth
+    }
+
+    /// Evaluates smooth radial offset (mm) at azimuth `theta` and normalized height `u ∈ [0, 1]`.
+    pub fn eval_offset(&self, theta: f32, u: f32) -> f32 {
+        if !self.enabled {
+            return 0.0;
+        }
+        let smooth = self.edge_smoothness.clamp(0.0, 1.0);
+        let ring_vals = [
+            self.sample_ring(0, theta, smooth),
+            self.sample_ring(1, theta, smooth),
+            self.sample_ring(2, theta, smooth),
+            self.sample_ring(3, theta, smooth),
+        ];
+
+        let uc = u.clamp(0.0, 1.0) * ((CAGE_RINGS - 1) as f32);
+        let seg = (uc.floor() as usize).min(CAGE_RINGS - 2);
+        let t = (uc - seg as f32).clamp(0.0, 1.0);
+
+        let r0 = ring_vals[seg.saturating_sub(1)];
+        let r1 = ring_vals[seg];
+        let r2 = ring_vals[seg + 1];
+        let r3 = ring_vals[(seg + 2).min(CAGE_RINGS - 1)];
+
+        let lin = r1 + (r2 - r1) * t;
+        let cub = Self::catmull_rom(r0, r1, r2, r3, t);
+        (lin * (1.0 - smooth) + cub * smooth).clamp(-35.0, 35.0)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrushMode {
@@ -70,6 +156,7 @@ impl Default for SculptParams {
 
 /// Applies Clay Studio Pro style toolpath sculpting (Non-Planar Z wave, Pattern Selection
 /// radial ribs + variable bead width, and 3D interactive Brush stamps) non-destructively.
+#[allow(dead_code)]
 pub fn apply_sculpt_modifiers(
     base_layers: &[SliceLayer],
     bounds_mm: [f32; 3],
@@ -77,10 +164,30 @@ pub fn apply_sculpt_modifiers(
     params: SculptParams,
     stamps: &[BrushStamp],
 ) -> Vec<SliceLayer> {
+    apply_sculpt_modifiers_with_cage(
+        base_layers,
+        bounds_mm,
+        layer_height_mm,
+        params,
+        &CageParams::default(),
+        stamps,
+    )
+}
+
+/// Phase C unified sculpt pipeline: `Cage Lattice` -> `Non-Planar Z Wave` -> `Pattern Selection` -> `3D Brush Stamps`.
+pub fn apply_sculpt_modifiers_with_cage(
+    base_layers: &[SliceLayer],
+    bounds_mm: [f32; 3],
+    layer_height_mm: f32,
+    params: SculptParams,
+    cage: &CageParams,
+    stamps: &[BrushStamp],
+) -> Vec<SliceLayer> {
     let max_z = bounds_mm[2].max(1e-3);
     let min_safe_z = 0.5 * layer_height_mm;
     let n_pts = params.every_n_points.max(1) as usize;
     let n_layers = params.every_n_layers.max(1) as usize;
+    let has_cage = cage.is_active();
     let has_pattern =
         params.pattern_push_mm.abs() > 1e-4 || params.pattern_width_boost_mm.abs() > 1e-4;
     let has_non_planar = params.non_planar_amp_mm.abs() > 1e-4 && params.non_planar_freq > 0;
@@ -88,10 +195,11 @@ pub fn apply_sculpt_modifiers(
     base_layers
         .iter()
         .map(|layer| {
+            let u_norm = (layer.z_mm / max_z).clamp(0.0, 1.0);
             let height_ramp = if layer.index == 0 {
                 0.0
             } else {
-                (layer.z_mm / max_z).clamp(0.0, 1.0).powf(0.75)
+                u_norm.powf(0.75)
             };
             let layer_selected = layer.index % n_layers == 0;
 
@@ -105,6 +213,19 @@ pub fn apply_sculpt_modifiers(
                         .enumerate()
                         .map(|(pt_idx, pt)| {
                             let mut cur = *pt;
+
+                            // 0. Global 4×8 Lattice Cage deformation (radial, safe minimum radius clamp)
+                            if has_cage {
+                                let r_cur = cur.x.hypot(cur.y);
+                                if r_cur > 1e-4 {
+                                    let theta = cur.y.atan2(cur.x);
+                                    let dr = cage.eval_offset(theta, u_norm);
+                                    let r_new = (r_cur + dr).max(6.0);
+                                    let scale = r_new / r_cur;
+                                    cur.x *= scale;
+                                    cur.y *= scale;
+                                }
+                            }
 
                             // 1. Non-planar Z wave
                             if has_non_planar && height_ramp > 0.0 {
@@ -141,7 +262,7 @@ pub fn apply_sculpt_modifiers(
                         })
                         .collect();
 
-                    if has_pattern || !stamps.is_empty() {
+                    if has_cage || has_pattern || !stamps.is_empty() {
                         recompute_outward_normals(&mut points, contour.closed);
                     }
 
@@ -571,5 +692,37 @@ mod tests {
         let vert_count = (clay.positions.len() / 3) as u32;
         assert_eq!(vert_count, 3 * 101);
         assert!(clay.indices.iter().all(|&idx| idx < vert_count));
+    }
+
+    #[test]
+    fn cage_4x8_lattice_deforms_smoothly_and_coexists_with_brush_stamps() {
+        let profile = [32.0, 0.0, 32.0, 40.0];
+        let mesh = build_vessel_mesh(&profile, 48, 12).expect("valid cylinder");
+        let base = slice_mesh_horizontal(&mesh, 1.0, 2.5, 0.4).expect("slice ok");
+
+        let mut offsets = [0.0f32; CAGE_TOTAL_POINTS];
+        // Expand ring 2 (upper-mid) by +10 mm on all 8 points, shrink ring 0 slightly
+        for p in 0..CAGE_POINTS {
+            offsets[2 * CAGE_POINTS + p] = 10.0;
+            offsets[p] = -3.0;
+        }
+        let cage = CageParams {
+            enabled: true,
+            edge_smoothness: 0.85,
+            offsets_mm: offsets,
+        };
+        let stamp = BrushStamp {
+            cx: 32.0,
+            cy: 0.0,
+            cz: 20.0,
+            radius_mm: 10.0,
+            strength_mm: 2.0,
+            mode: BrushMode::PushOut,
+        };
+        let out = apply_sculpt_modifiers_with_cage(&base, mesh.bounds_mm, 1.0, SculptParams::default(), &cage, &[stamp]);
+        let r_bot = out[0].contours[0].points[0].x.hypot(out[0].contours[0].points[0].y);
+        let r_mid = out[26].contours[0].points[0].x.hypot(out[26].contours[0].points[0].y);
+        assert!(r_bot < 30.5, "bottom ring should shrink inward, got {r_bot}");
+        assert!(r_mid > 39.0, "upper-mid ring should swell outward, got {r_mid}");
     }
 }

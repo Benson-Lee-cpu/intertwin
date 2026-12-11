@@ -5,12 +5,16 @@ const MIN_DENSE_SAMPLES: usize = 192;
 const OVERHANG_AZIMUTH_BINS: usize = 128;
 
 /// Horizontal cross-section modulator transforming a circular profile into
-/// a rounded square (superellipse) or rounded regular polygon.
+/// a rounded square (superellipse), rounded polygon, or polar botanical/gear waveform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrossSectionMode {
     Circle,
     Superellipse,
     RoundedPolygon,
+    Petal,
+    Star,
+    Flower,
+    Teeth,
 }
 
 impl CrossSectionMode {
@@ -18,7 +22,29 @@ impl CrossSectionMode {
         match v {
             1 => Self::Superellipse,
             2 => Self::RoundedPolygon,
+            3 => Self::Petal,
+            4 => Self::Star,
+            5 => Self::Flower,
+            6 => Self::Teeth,
             _ => Self::Circle,
+        }
+    }
+}
+
+/// Phase C: Height-dependent twist distribution curve for `global_twist_turns`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TwistCurveMode {
+    Even,
+    SCurve,
+    BackAndForth,
+}
+
+impl TwistCurveMode {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::SCurve,
+            2 => Self::BackAndForth,
+            _ => Self::Even,
         }
     }
 }
@@ -78,12 +104,16 @@ pub struct MacroShapeParams {
     pub cross_section: CrossSectionMode,
     /// Superellipse exponent `n` (`2.0` = circle, `10.0` = crisp rounded square).
     pub squareness: f32,
-    /// Rounded polygon sides `k` (`3..=12`).
+    /// Rounded polygon sides / polar lobe count `k` (`3..=24`).
     pub polygon_sides: u32,
-    /// Corner rounding factor (`0.05..=1.0`, higher = softer corners).
+    /// Corner rounding / polar smoothness factor (`0.05..=1.0`, higher = softer transitions).
     pub polygon_rounding: f32,
+    /// Polar cross-section modulation depth (`0.02..=0.45`, used by Petal / Star / Flower / Teeth).
+    pub cross_depth: f32,
     /// Global cross-section twist in full turns across total height (`-2.0..=2.0`).
     pub global_twist_turns: f32,
+    /// Height curve shaping `global_twist_turns` (`Even`, `SCurve`, `BackAndForth`).
+    pub global_twist_curve: TwistCurveMode,
     /// Active macro shape family.
     pub family: ShapeFamily,
     /// Macro radial displacement amplitude (mm).
@@ -111,7 +141,9 @@ impl Default for MacroShapeParams {
             squareness: 2.0,
             polygon_sides: 6,
             polygon_rounding: 0.35,
+            cross_depth: 0.18,
             global_twist_turns: 0.0,
+            global_twist_curve: TwistCurveMode::Even,
             family: ShapeFamily::PureBase,
             amplitude_mm: 0.0,
             freq_x: 12,
@@ -160,7 +192,7 @@ fn cross_section_raw(phi: f32, params: &MacroShapeParams) -> f32 {
             (c + s).max(1e-6).powf(-1.0 / n)
         }
         CrossSectionMode::RoundedPolygon => {
-            let k = params.polygon_sides.clamp(3, 12) as f32;
+            let k = params.polygon_sides.clamp(3, 24) as f32;
             let sector = TAU / k;
             let half_sector = PI / k;
             let a = (phi.rem_euclid(sector) - half_sector).abs();
@@ -174,16 +206,65 @@ fn cross_section_raw(phi: f32, params: &MacroShapeParams) -> f32 {
             let circle_blend = (round - 0.15).max(0.0) * 0.45;
             poly_r * (1.0 - circle_blend) + circle_blend
         }
+        CrossSectionMode::Petal => {
+            // Soft rounded botanical lobes with gentle inward creases
+            let k = params.polygon_sides.clamp(3, 24) as f32;
+            let depth = params.cross_depth.clamp(0.02, 0.45);
+            let smooth = params.polygon_rounding.clamp(0.0, 1.0);
+            let p = 0.55 + 0.95 * (1.0 - smooth);
+            let lobe = (0.5 * k * phi).sin().abs().powf(p);
+            (1.0 + depth * (2.0 * lobe - 1.0)).max(0.35)
+        }
+        CrossSectionMode::Star => {
+            // Pointed star rays whose tip crispness is controlled by `polygon_rounding` (smoothness)
+            let k = params.polygon_sides.clamp(3, 24) as f32;
+            let depth = params.cross_depth.clamp(0.02, 0.45);
+            let smooth = params.polygon_rounding.clamp(0.0, 1.0);
+            let u = (phi * k / TAU).rem_euclid(1.0);
+            let tri = 1.0 - 4.0 * (u - 0.5).abs(); // [-1, 1] sharp star triangle
+            let sin_w = (phi * k).cos();
+            let wave = tri * (1.0 - smooth) + sin_w * smooth;
+            (1.0 + depth * wave).max(0.35)
+        }
+        CrossSectionMode::Flower => {
+            // Fuller sculpted floral bloom with harmonic crown
+            let k = params.polygon_sides.clamp(3, 24) as f32;
+            let depth = params.cross_depth.clamp(0.02, 0.45);
+            let smooth = params.polygon_rounding.clamp(0.0, 1.0);
+            let harm = (1.0 - smooth) * 0.24;
+            let wave = (phi * k).cos() + harm * (2.0 * phi * k).cos();
+            let norm_w = wave / (1.0 + harm);
+            (1.0 + depth * norm_w).max(0.35)
+        }
+        CrossSectionMode::Teeth => {
+            // Architectural gear / saw-like flutes smoothed via tanh stiffness
+            let k = params.polygon_sides.clamp(3, 24) as f32;
+            let depth = params.cross_depth.clamp(0.02, 0.45);
+            let smooth = params.polygon_rounding.clamp(0.0, 1.0);
+            let stiff = 1.1 + 4.5 * (1.0 - smooth);
+            let wave = (stiff * (phi * k).sin()).tanh() / stiff.tanh();
+            (1.0 + depth * wave).max(0.35)
+        }
+    }
+}
+
+/// Evaluates height-normalized twist progression `f(u)` for `u ∈ [0, 1]`.
+pub fn eval_twist_curve(u: f32, mode: TwistCurveMode) -> f32 {
+    let uc = u.clamp(0.0, 1.0);
+    match mode {
+        TwistCurveMode::Even => uc,
+        TwistCurveMode::SCurve => uc * uc * (3.0 - 2.0 * uc),
+        TwistCurveMode::BackAndForth => (PI * uc).sin(),
     }
 }
 
 /// Computes the mean radius of `cross_section_raw` over `[0, 2π)` so switching
-/// Circle -> Square/Polygon preserves visual volume and overall vessel size.
+/// Circle -> Square/Polygon/Polar preserves visual volume and overall vessel size.
 fn cross_section_norm_factor(params: &MacroShapeParams) -> f32 {
     if params.cross_section == CrossSectionMode::Circle {
         return 1.0;
     }
-    const SAMPLES: usize = 64;
+    const SAMPLES: usize = 128;
     let mut sum = 0.0f32;
     for i in 0..SAMPLES {
         let phi = (i as f32 / SAMPLES as f32) * TAU;
@@ -650,6 +731,7 @@ pub fn apply_macro_shape(
 
     for layer in base_layers {
         let u = (layer.z_mm / max_z).clamp(0.0, 1.0);
+        let twist_u = eval_twist_curve(u, params.global_twist_curve);
         let env = height_envelope(layer.z_mm, max_z, params.base_fade_mm, params.rim_fade_mm);
         let mut out_contours = Vec::with_capacity(layer.contours.len());
 
@@ -670,7 +752,7 @@ pub fn apply_macro_shape(
             for i in 0..dense_n {
                 let theta = (i as f32 / dense_n as f32) * TAU;
                 let r_profile = sample_base_polar_radius(contour, theta);
-                let s_cross = cross_section_raw(theta + global_tau * u, &params) / cross_norm;
+                let s_cross = cross_section_raw(theta + global_tau * twist_u, &params) / cross_norm;
                 let f_fam = evaluate_family(theta + fam_tau * u, u, &params);
                 let r_final = (r_profile * s_cross + params.amplitude_mm * env * f_fam).max(min_r);
                 let x = r_final * theta.cos();
@@ -687,7 +769,7 @@ pub fn apply_macro_shape(
                 for (b, slot) in cur_bins.iter_mut().enumerate() {
                     let theta = (b as f32 / OVERHANG_AZIMUTH_BINS as f32) * TAU;
                     let r_profile = sample_base_polar_radius(contour, theta);
-                    let s_cross = cross_section_raw(theta + global_tau * u, &params) / cross_norm;
+                    let s_cross = cross_section_raw(theta + global_tau * twist_u, &params) / cross_norm;
                     let f_fam = evaluate_family(theta + fam_tau * u, u, &params);
                     *slot = (r_profile * s_cross + params.amplitude_mm * env * f_fam).max(min_r);
                 }
@@ -809,6 +891,7 @@ mod tests {
                 base_fade_mm: 4.0,
                 rim_fade_mm: 4.0,
                 min_radius_mm: 6.0,
+                ..MacroShapeParams::default()
             };
 
             let res = apply_macro_shape(&layers, mesh.bounds_mm, 2.0, params, None);
@@ -976,5 +1059,39 @@ mod tests {
         let var_proxy = apply_macro_shape(&proxy_base, mesh.bounds_mm, 2.5, giant_square, None);
         let var_clay = build_clay_proxy_mesh(&var_proxy.layers, 0.4);
         assert!(!var_clay.indices.is_empty());
+    }
+
+    #[test]
+    fn phase_c_polar_cross_sections_and_twist_curves_produce_valid_normalized_contours() {
+        let profile = [35.0, 0.0, 35.0, 60.0];
+        let mesh = build_vessel_mesh(&profile, 48, 12).expect("valid cylinder");
+        let base = slice_mesh_horizontal(&mesh, 2.0, 2.5, 0.4).expect("slice ok");
+
+        for cs_mode in 3u8..=6u8 {
+            for twist_curve in 0u8..=2u8 {
+                let params = MacroShapeParams {
+                    cross_section: CrossSectionMode::from_u8(cs_mode),
+                    polygon_sides: 8,
+                    polygon_rounding: 0.4,
+                    cross_depth: 0.22,
+                    global_twist_turns: 0.5,
+                    global_twist_curve: TwistCurveMode::from_u8(twist_curve),
+                    ..MacroShapeParams::default()
+                };
+                let res = apply_macro_shape(&base, mesh.bounds_mm, 2.5, params, None);
+                assert_eq!(res.layers.len(), base.len());
+                for layer in &res.layers {
+                    assert!(!layer.contours.is_empty());
+                    assert!(layer.contours[0].points.len() >= 24);
+                    assert!(layer.contours[0].points.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+                }
+            }
+        }
+
+        // Verify BackAndForth twist returns to 0 at top (u = 1) and peaks at mid-height (u = 0.5)
+        assert!(eval_twist_curve(0.0, TwistCurveMode::BackAndForth).abs() < 1e-5);
+        assert!((eval_twist_curve(0.5, TwistCurveMode::BackAndForth) - 1.0).abs() < 1e-5);
+        assert!(eval_twist_curve(1.0, TwistCurveMode::BackAndForth).abs() < 1e-5);
+        assert!((eval_twist_curve(0.5, TwistCurveMode::SCurve) - 0.5).abs() < 1e-5);
     }
 }

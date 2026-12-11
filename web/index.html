@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
   <title>Halftone Sculpt Studio — Phase 8.9</title>
-  <link rel="stylesheet" href="./styles.css?v=phase9_b" />
+  <link rel="stylesheet" href="./styles.css?v=phase9_c" />
   <script type="importmap">
     {
       "imports": {
@@ -233,7 +233,7 @@
             <button id="macro-reset-btn" class="mini-btn" type="button" data-i18n="shape.resetMacro">重設巨觀形體（回復正圓基準）</button>
           </div>
 
-          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="cross section circle superellipse polygon twist squareness sides 截面 正圓 方柱 多邊形 扭轉">
+          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="cross section circle superellipse polygon petal star flower teeth twist curve s-curve back forth squareness sides 截面 正圓 方柱 多邊形 花瓣 星芒 花朵 齒輪 扭轉 曲線">
             <div class="control-card-title">
               <span data-i18n="shape.crossSection">水平截面調變</span>
             </div>
@@ -243,6 +243,10 @@
                 <option value="0" selected data-i18n="shape.crossCircle">正圓</option>
                 <option value="1" data-i18n="shape.crossSuper">圓角方柱</option>
                 <option value="2" data-i18n="shape.crossPoly">圓角多邊形</option>
+                <option value="3" data-i18n="shape.crossPetal">花瓣 (Petal)</option>
+                <option value="4" data-i18n="shape.crossStar">星芒 (Star)</option>
+                <option value="5" data-i18n="shape.crossFlower">花朵 (Flower)</option>
+                <option value="6" data-i18n="shape.crossTeeth">齒輪 (Teeth)</option>
               </select>
             </div>
             <div id="macro-square-wrap" class="hidden">
@@ -255,24 +259,39 @@
             <div id="macro-poly-wrap" class="dual-col hidden">
               <div>
                 <div class="control-row">
-                  <label for="macro-sides-slider" data-i18n="shape.sides">邊數</label>
+                  <label for="macro-sides-slider" data-i18n="shape.sides">邊數／瓣數</label>
                   <span id="macro-sides-value" class="mono">6</span>
                 </div>
-                <input id="macro-sides-slider" type="range" min="3" max="12" step="1" value="6" />
+                <input id="macro-sides-slider" type="range" min="3" max="24" step="1" value="6" />
               </div>
               <div>
                 <div class="control-row">
-                  <label for="macro-rounding-slider" data-i18n="shape.round">圓角</label>
+                  <label for="macro-rounding-slider" data-i18n="shape.round">平滑度</label>
                   <span id="macro-rounding-value" class="mono">0.35</span>
                 </div>
                 <input id="macro-rounding-slider" type="range" min="0.05" max="1.00" step="0.05" value="0.35" />
               </div>
+            </div>
+            <div id="macro-polar-depth-wrap" class="hidden">
+              <div class="control-row">
+                <label for="macro-cross-depth-slider" data-i18n="shape.crossDepth">極座標深度</label>
+                <span id="macro-cross-depth-value" class="mono">0.18</span>
+              </div>
+              <input id="macro-cross-depth-slider" type="range" min="0.02" max="0.45" step="0.01" value="0.18" />
             </div>
             <div class="control-row">
               <label for="macro-global-twist-slider" data-i18n="shape.globalTwist">全域扭轉 (圈)</label>
               <span id="macro-global-twist-value" class="mono">0.00</span>
             </div>
             <input id="macro-global-twist-slider" type="range" min="-1.50" max="1.50" step="0.05" value="0.00" />
+            <div class="control-row">
+              <label for="macro-twist-curve-select" data-i18n="shape.twistCurve">扭轉高度曲線</label>
+              <select id="macro-twist-curve-select">
+                <option value="0" selected data-i18n="shape.twistEven">均勻線性 (Even)</option>
+                <option value="1" data-i18n="shape.twistSCurve">S 型緩動 (S-curve)</option>
+                <option value="2" data-i18n="shape.twistBackForth">來回往復 (Back &amp; forth)</option>
+              </select>
+            </div>
           </div>
         </section>
 
@@ -815,6 +834,42 @@
             <div class="action-row">
               <button id="brush-undo-btn" class="mini-btn" type="button" data-i18n="sculpt.undo">復原筆觸</button>
               <button id="brush-clear-btn" class="mini-btn" type="button">Clear (0)</button>
+            </div>
+          </div>
+
+          <!-- Phase C: 4-Ring x 8-Point Cage Lattice Deformation -->
+          <div class="control-card" data-search-group data-search-step="4" data-search-keywords="cage lattice deform 4x8 rings points smooth global 晶格 變形 籠狀 全域">
+            <div class="control-card-title">
+              <span data-i18n="sculpt.cageTitle">Cage 晶格變形（4 環 × 8 點）</span>
+            </div>
+            <label class="checkbox-label">
+              <input id="cage-enable-toggle" type="checkbox" />
+              <span data-i18n="sculpt.cageEnable">啟用 4×8 晶格變形（與黏土筆刷並存）</span>
+            </label>
+            <div id="cage-body-wrap" class="bottom-sub-wrap hidden">
+              <label class="checkbox-label">
+                <input id="cage-show-3d-toggle" type="checkbox" checked />
+                <span data-i18n="sculpt.cageShow3d">於 3D 畫布顯示晶格線框</span>
+              </label>
+              <div id="cage-ring-bar" class="quad-btn-row" role="radiogroup" aria-label="Cage ring selector">
+                <button class="mini-btn active" type="button" data-cage-ring="0" aria-pressed="true" data-i18n="sculpt.cageR1">R1 底</button>
+                <button class="mini-btn" type="button" data-cage-ring="1" aria-pressed="false" data-i18n="sculpt.cageR2">R2 下中</button>
+                <button class="mini-btn" type="button" data-cage-ring="2" aria-pressed="false" data-i18n="sculpt.cageR3">R3 上中</button>
+                <button class="mini-btn" type="button" data-cage-ring="3" aria-pressed="false" data-i18n="sculpt.cageR4">R4 頂</button>
+              </div>
+              <canvas id="cage-canvas" width="248" height="248" role="img" aria-label="4x8 Cage ring polar editor"></canvas>
+              <p id="cage-hint-readout" class="hint mono" data-i18n="sculpt.cageHint">拖曳 8 個徑向控制點變形（±24 mm），不影響既有黏土筆刷</p>
+              <div class="control-row">
+                <label for="cage-smooth-slider" data-i18n="sculpt.cageSmooth">晶格邊緣平滑度</label>
+                <span id="cage-smooth-value" class="mono">0.75</span>
+              </div>
+              <input id="cage-smooth-slider" type="range" min="0.00" max="1.00" step="0.05" value="0.75" />
+              <div class="quad-btn-row">
+                <button id="cage-ring-expand-btn" class="mini-btn" type="button">+3mm</button>
+                <button id="cage-ring-shrink-btn" class="mini-btn" type="button">-3mm</button>
+                <button id="cage-ring-reset-btn" class="mini-btn" type="button" data-i18n="sculpt.cageResetRing">重設環</button>
+                <button id="cage-reset-all-btn" class="mini-btn" type="button" data-i18n="sculpt.cageResetAll">重設全部</button>
+              </div>
             </div>
           </div>
 
@@ -1492,6 +1547,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=phase9_b"></script>
+  <script type="module" src="./main.js?v=phase9_c"></script>
 </body>
 </html>

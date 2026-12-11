@@ -157,6 +157,10 @@ export class StudioEngine {
      */
     rebuild_clay_proxy(): any;
     /**
+     * Resets the 4×8 Cage lattice offsets back to zero.
+     */
+    reset_cage(): void;
+    /**
      * Resets the empirical `CalibrationProfile` back to the Bambu Lab X2D baseline.
      */
     reset_calibration_profile(): any;
@@ -164,6 +168,11 @@ export class StudioEngine {
      * Configures optional Bottom / Base structure (`0=Open`, `1=SolidFloor`, `2=LampBasePlate`).
      */
     set_bottom_config(mode: number, thickness_mm: number, hole_diameter_mm: number): void;
+    /**
+     * Phase C: Configures the 4-ring × 8-point global lattice Cage deformation.
+     * `offsets_mm` expects up to 32 radial offsets (`ring * 8 + point`).
+     */
+    set_cage_params(enabled: boolean, edge_smoothness: number, offsets_mm: Float32Array | number[]): void;
     /**
      * Updates the active empirical `CalibrationProfile` from a partial or full JSON object,
      * sanitizing every constant and immediately refreshing transmittance map and print telemetry.
@@ -197,6 +206,11 @@ export class StudioEngine {
      * cylindrical transmittance map (`128 KB`) without re-slicing.
      */
     set_lit_appearance(r_a: number, g_a: number, b_a: number, r_b: number, g_b: number, b_b: number, trans_a: number, trans_b: number): void;
+    /**
+     * Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth)
+     * and global twist height curve (`0=Even`, `1=SCurve`, `2=BackAndForth`).
+     */
+    set_macro_cross_advanced(cross_depth: number, global_twist_curve: number): void;
     /**
      * Configures Phase 8.5 Macro Shape Family & Cross-Section Modulator parameters.
      * Applied to base contours BEFORE Clay Sculpt, Mural Halftone, Kumiko, and Weave.
@@ -313,8 +327,10 @@ export interface InitOutput {
     readonly studioengine_load_vessel: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly studioengine_new: () => number;
     readonly studioengine_rebuild_clay_proxy: (a: number) => [number, number, number];
+    readonly studioengine_reset_cage: (a: number) => void;
     readonly studioengine_reset_calibration_profile: (a: number) => [number, number, number];
     readonly studioengine_set_bottom_config: (a: number, b: number, c: number, d: number) => void;
+    readonly studioengine_set_cage_params: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly studioengine_set_calibration_profile: (a: number, b: any) => [number, number, number];
     readonly studioengine_set_cooling_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly studioengine_set_double_wavy_wall: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -322,6 +338,7 @@ export interface InitOutput {
     readonly studioengine_set_flip_upside_down: (a: number, b: number) => number;
     readonly studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly studioengine_set_macro_cross_advanced: (a: number, b: number, c: number) => void;
     readonly studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
     readonly studioengine_set_min_layer_time_sec: (a: number, b: number) => [number, number, number];
     readonly studioengine_set_perforation_params: (a: number, b: number, c: number, d: number, e: number) => void;

@@ -3,21 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase9_b";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase9_b";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase9_b";
+} from "./pkg/halftone_sculpt_studio.js?v=phase9_c";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase9_c";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase9_c";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase9_b";
+} from "./studio_stage.js?v=phase9_c";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase9_b";
+} from "./showcase_export.js?v=phase9_c";
 import {
   MACRO_FAMILY_META,
   STEP_META,
@@ -25,14 +25,14 @@ import {
   toggleLang,
   t,
   applyStaticTranslations,
-} from "./i18n.js?v=phase9_b";
+} from "./i18n.js?v=phase9_c";
 import {
   isSfxEnabled,
   toggleSfx,
   playClick,
   playTick,
   playWarn,
-} from "./sfx.js?v=phase9_b";
+} from "./sfx.js?v=phase9_c";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -82,8 +82,12 @@ const macroSidesSlider = document.getElementById("macro-sides-slider");
 const macroSidesValue = document.getElementById("macro-sides-value");
 const macroRoundingSlider = document.getElementById("macro-rounding-slider");
 const macroRoundingValue = document.getElementById("macro-rounding-value");
+const macroPolarDepthWrap = document.getElementById("macro-polar-depth-wrap");
+const macroCrossDepthSlider = document.getElementById("macro-cross-depth-slider");
+const macroCrossDepthValue = document.getElementById("macro-cross-depth-value");
 const macroGlobalTwistSlider = document.getElementById("macro-global-twist-slider");
 const macroGlobalTwistValue = document.getElementById("macro-global-twist-value");
+const macroTwistCurveSelect = document.getElementById("macro-twist-curve-select");
 const macroFamilySelect = document.getElementById("macro-family-select");
 const macroVariationsRow = document.getElementById("macro-variations-row");
 const macroAmpSlider = document.getElementById("macro-amp-slider");
@@ -177,6 +181,19 @@ const brushStrengthSlider = document.getElementById("brush-strength-slider");
 const brushStrengthValue = document.getElementById("brush-strength-value");
 const brushUndoBtn = document.getElementById("brush-undo-btn");
 const brushClearBtn = document.getElementById("brush-clear-btn");
+// Phase C: 4-Ring x 8-Point Cage Lattice Controls
+const cageEnableToggle = document.getElementById("cage-enable-toggle");
+const cageBodyWrap = document.getElementById("cage-body-wrap");
+const cageShow3dToggle = document.getElementById("cage-show-3d-toggle");
+const cageRingBar = document.getElementById("cage-ring-bar");
+const cageCanvas = document.getElementById("cage-canvas");
+const cageHintReadout = document.getElementById("cage-hint-readout");
+const cageSmoothSlider = document.getElementById("cage-smooth-slider");
+const cageSmoothValue = document.getElementById("cage-smooth-value");
+const cageRingExpandBtn = document.getElementById("cage-ring-expand-btn");
+const cageRingShrinkBtn = document.getElementById("cage-ring-shrink-btn");
+const cageRingResetBtn = document.getElementById("cage-ring-reset-btn");
+const cageResetAllBtn = document.getElementById("cage-reset-all-btn");
 
 const npAmpSlider = document.getElementById("np-amp-slider");
 const npAmpValue = document.getElementById("np-amp-value");
@@ -613,6 +630,291 @@ let lastAnimFrameMs = 0;
 let isPieceFlipped = false;
 let lastTelemetryObj = null;
 let lastSuggestionObj = null;
+
+// Phase C: 4x8 Cage Lattice state & lightweight 3D wireframe overlay
+const CAGE_RINGS = 4;
+const CAGE_PTS = 8;
+const cageOffsets = new Float32Array(CAGE_RINGS * CAGE_PTS);
+let activeCageRing = 0;
+let cage3dGroup = null;
+
+function rebuildCage3dOverlay() {
+  if (cage3dGroup) {
+    scene.remove(cage3dGroup);
+    cage3dGroup.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+    cage3dGroup = null;
+  }
+  if (!cageEnableToggle?.checked || !cageShow3dToggle?.checked) return;
+
+  const [bx, by, bz] = latestBoundsMm;
+  const baseR = Math.max(16, 0.5 * Math.max(bx || 80, by || 80) + 4.0);
+  const maxZ = Math.max(20, bz || 150);
+
+  cage3dGroup = new THREE.Group();
+  const ringPts = [];
+
+  for (let r = 0; r < CAGE_RINGS; r++) {
+    const z = (r / (CAGE_RINGS - 1)) * maxZ;
+    const isSel = r === activeCageRing;
+    const pts = [];
+    for (let p = 0; p < CAGE_PTS; p++) {
+      const th = (p / CAGE_PTS) * Math.PI * 2;
+      const rad = Math.max(8, baseR + cageOffsets[r * CAGE_PTS + p]);
+      pts.push(new THREE.Vector3(rad * Math.cos(th), rad * Math.sin(th), z));
+    }
+    ringPts.push(pts);
+
+    const loopGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const loopMat = new THREE.LineBasicMaterial({
+      color: isSel ? 0x5b4be8 : 0x7a8296,
+      transparent: true,
+      opacity: isSel ? 0.95 : 0.42,
+    });
+    cage3dGroup.add(new THREE.LineLoop(loopGeo, loopMat));
+
+    const dotGeo = new THREE.SphereGeometry(isSel ? 2.1 : 1.3, 10, 8);
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: isSel ? 0x6d62f7 : 0x8e96a8,
+    });
+    for (const pt of pts) {
+      const m = new THREE.Mesh(dotGeo, dotMat);
+      m.position.copy(pt);
+      cage3dGroup.add(m);
+    }
+  }
+
+  // 8 vertical lattice ribs connecting rings 0..3
+  const ribMat = new THREE.LineBasicMaterial({
+    color: 0x7a8296,
+    transparent: true,
+    opacity: 0.35,
+  });
+  for (let p = 0; p < CAGE_PTS; p++) {
+    const col = [ringPts[0][p], ringPts[1][p], ringPts[2][p], ringPts[3][p]];
+    const ribGeo = new THREE.BufferGeometry().setFromPoints(col);
+    cage3dGroup.add(new THREE.Line(ribGeo, ribMat));
+  }
+
+  scene.add(cage3dGroup);
+}
+
+function drawCageCanvas() {
+  if (!cageCanvas) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cssSize = Math.max(180, cageCanvas.clientWidth || 248);
+  const px = Math.round(cssSize * dpr);
+  if (cageCanvas.width !== px || cageCanvas.height !== px) {
+    cageCanvas.width = px;
+    cageCanvas.height = px;
+  }
+  const ctx = cageCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssSize, cssSize);
+
+  const cx = cssSize * 0.5;
+  const cy = cssSize * 0.5;
+  const baseR = cssSize * 0.28;
+  const maxOffPx = cssSize * 0.16; // maps ±24mm
+
+  const toXY = (ring, idx) => {
+    const th = (idx / CAGE_PTS) * Math.PI * 2 - Math.PI / 2;
+    const off = cageOffsets[ring * CAGE_PTS + idx];
+    const r = baseR + (off / 24.0) * maxOffPx;
+    return [cx + r * Math.cos(th), cy + r * Math.sin(th)];
+  };
+
+  ctx.strokeStyle = "rgba(255,255,255,0.10)";
+  ctx.lineWidth = 1;
+  for (const r of [baseR - maxOffPx, baseR, baseR + maxOffPx]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(4, r), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let p = 0; p < CAGE_PTS; p++) {
+    const th = (p / CAGE_PTS) * Math.PI * 2 - Math.PI / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + (baseR + maxOffPx + 6) * Math.cos(th), cy + (baseR + maxOffPx + 6) * Math.sin(th));
+    ctx.stroke();
+  }
+
+  for (let r = 0; r < CAGE_RINGS; r++) {
+    if (r === activeCageRing) continue;
+    ctx.beginPath();
+    for (let p = 0; p < CAGE_PTS; p++) {
+      const [x, y] = toXY(r, p);
+      if (p === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = "rgba(180,190,210,0.25)";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  for (let p = 0; p < CAGE_PTS; p++) {
+    const [x, y] = toXY(activeCageRing, p);
+    if (p === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "rgba(109, 98, 247, 0.22)";
+  ctx.fill();
+  ctx.strokeStyle = "#8a80ff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  for (let p = 0; p < CAGE_PTS; p++) {
+    const [x, y] = toXY(activeCageRing, p);
+    const off = cageOffsets[activeCageRing * CAGE_PTS + p];
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, Math.PI * 2);
+    ctx.fillStyle = Math.abs(off) > 0.2 ? "#6d62f7" : "#eef0f8";
+    ctx.fill();
+    ctx.strokeStyle = "#181a20";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function syncCageParamsToWasm() {
+  const enabled = Boolean(cageEnableToggle?.checked);
+  const smooth = parseFloat(cageSmoothSlider?.value || "0.75");
+  if (cageBodyWrap) cageBodyWrap.classList.toggle("hidden", !enabled);
+  if (cageSmoothValue) cageSmoothValue.textContent = smooth.toFixed(2);
+  if (engine && typeof engine.set_cage_params === "function") {
+    engine.set_cage_params(enabled, smooth, cageOffsets);
+  }
+  drawCageCanvas();
+  rebuildCage3dOverlay();
+}
+
+function initPhaseCControls() {
+  if (cageRingBar) {
+    cageRingBar.querySelectorAll("[data-cage-ring]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeCageRing = parseInt(btn.dataset.cageRing || "0", 10);
+        cageRingBar.querySelectorAll("[data-cage-ring]").forEach((b) => {
+          const isSel = parseInt(b.dataset.cageRing || "0", 10) === activeCageRing;
+          b.classList.toggle("active", isSel);
+          b.setAttribute("aria-pressed", isSel ? "true" : "false");
+        });
+        drawCageCanvas();
+        rebuildCage3dOverlay();
+      });
+    });
+  }
+
+  cageEnableToggle?.addEventListener("change", () => {
+    syncCageParamsToWasm();
+    schedulePipelineUpdate();
+  });
+  cageShow3dToggle?.addEventListener("change", rebuildCage3dOverlay);
+  cageSmoothSlider?.addEventListener("input", () => {
+    syncCageParamsToWasm();
+    if (cageEnableToggle?.checked) schedulePipelineUpdate();
+  });
+
+  const adjustActiveRing = (deltaMm) => {
+    for (let p = 0; p < CAGE_PTS; p++) {
+      const idx = activeCageRing * CAGE_PTS + p;
+      cageOffsets[idx] = Math.max(-24, Math.min(24, cageOffsets[idx] + deltaMm));
+    }
+    syncCageParamsToWasm();
+    if (cageEnableToggle?.checked) schedulePipelineUpdate();
+  };
+  cageRingExpandBtn?.addEventListener("click", () => adjustActiveRing(3.0));
+  cageRingShrinkBtn?.addEventListener("click", () => adjustActiveRing(-3.0));
+  cageRingResetBtn?.addEventListener("click", () => {
+    for (let p = 0; p < CAGE_PTS; p++) cageOffsets[activeCageRing * CAGE_PTS + p] = 0;
+    syncCageParamsToWasm();
+    if (cageEnableToggle?.checked) schedulePipelineUpdate();
+  });
+  cageResetAllBtn?.addEventListener("click", () => {
+    cageOffsets.fill(0);
+    if (engine && typeof engine.reset_cage === "function") engine.reset_cage();
+    syncCageParamsToWasm();
+    if (cageEnableToggle?.checked) schedulePipelineUpdate();
+  });
+
+  if (cageCanvas) {
+    let dragPtIdx = -1;
+    const getCanvasPos = (evt) => {
+      const rect = cageCanvas.getBoundingClientRect();
+      return {
+        x: evt.clientX - rect.left,
+        y: evt.clientY - rect.top,
+        size: Math.max(180, rect.width || 248),
+      };
+    };
+
+    cageCanvas.addEventListener("pointerdown", (evt) => {
+      const { x, y, size } = getCanvasPos(evt);
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const baseR = size * 0.28;
+      const maxOffPx = size * 0.16;
+      let best = -1;
+      let bestD = 22;
+      for (let p = 0; p < CAGE_PTS; p++) {
+        const th = (p / CAGE_PTS) * Math.PI * 2 - Math.PI / 2;
+        const r = baseR + (cageOffsets[activeCageRing * CAGE_PTS + p] / 24.0) * maxOffPx;
+        const d = Math.hypot(x - (cx + r * Math.cos(th)), y - (cy + r * Math.sin(th)));
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      if (best >= 0) {
+        dragPtIdx = best;
+        cageCanvas.setPointerCapture(evt.pointerId);
+        playClick();
+      }
+    });
+
+    cageCanvas.addEventListener("pointermove", (evt) => {
+      if (dragPtIdx < 0) return;
+      const { x, y, size } = getCanvasPos(evt);
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const baseR = size * 0.28;
+      const maxOffPx = size * 0.16;
+      const th = (dragPtIdx / CAGE_PTS) * Math.PI * 2 - Math.PI / 2;
+      const proj = (x - cx) * Math.cos(th) + (y - cy) * Math.sin(th);
+      const offMm = Math.max(-24, Math.min(24, ((proj - baseR) / maxOffPx) * 24.0));
+      const snapped = Math.round(offMm * 2) / 2;
+      cageOffsets[activeCageRing * CAGE_PTS + dragPtIdx] = snapped;
+      if (cageHintReadout) {
+        cageHintReadout.textContent = `R${activeCageRing + 1} · P${dragPtIdx + 1}: ${snapped >= 0 ? "+" : ""}${snapped.toFixed(1)} mm`;
+      }
+      playTick((snapped + 24) / 48);
+      syncCageParamsToWasm();
+      if (cageEnableToggle?.checked) schedulePipelineUpdate();
+    });
+
+    const endDrag = () => {
+      dragPtIdx = -1;
+    };
+    cageCanvas.addEventListener("pointerup", endDrag);
+    cageCanvas.addEventListener("pointercancel", endDrag);
+  }
+
+  macroCrossDepthSlider?.addEventListener("input", () => {
+    syncMacroShapeParamsToWasm();
+    schedulePipelineUpdate();
+  });
+  macroTwistCurveSelect?.addEventListener("change", () => {
+    syncMacroShapeParamsToWasm();
+    schedulePipelineUpdate();
+  });
+}
 
 function updateBaseMeshVisual(positions, normals) {
   if (baseMeshObject) {
@@ -1123,6 +1425,7 @@ function handlePipelineFailure(context, err) {
 function runFastClayUpdate(sliceSummary = null) {
   if (!engine || wasmPoisoned) return;
   syncMacroShapeParamsToWasm();
+  syncCageParamsToWasm();
   syncSculptParamsToWasm();
   try {
     const proxySummary = engine.rebuild_clay_proxy();
@@ -1740,7 +2043,8 @@ function isMacroShapeActive() {
 function syncMacroCrossVisibility() {
   const cross = parseInt(macroCrossSelect.value, 10);
   macroSquareWrap.classList.toggle("hidden", cross !== 1);
-  macroPolyWrap.classList.toggle("hidden", cross !== 2);
+  macroPolyWrap.classList.toggle("hidden", cross < 2);
+  if (macroPolarDepthWrap) macroPolarDepthWrap.classList.toggle("hidden", cross < 3);
 }
 
 function renderMacroVariationButtons(familyId) {
@@ -1782,7 +2086,9 @@ function syncMacroShapeParamsToWasm() {
   const squareness = parseFloat(macroSquarenessSlider.value);
   const sides = parseInt(macroSidesSlider.value, 10);
   const rounding = parseFloat(macroRoundingSlider.value);
+  const crossDepth = parseFloat(macroCrossDepthSlider?.value || "0.18");
   const globalTwist = parseFloat(macroGlobalTwistSlider.value);
+  const twistCurve = parseInt(macroTwistCurveSelect?.value || "0", 10);
   const familyMode = parseInt(macroFamilySelect.value, 10);
   const ampMm = parseFloat(macroAmpSlider.value);
   const freqX = parseInt(macroFreqXSlider.value, 10);
@@ -1795,6 +2101,7 @@ function syncMacroShapeParamsToWasm() {
   macroSquarenessValue.textContent = squareness.toFixed(1);
   macroSidesValue.textContent = String(sides);
   macroRoundingValue.textContent = rounding.toFixed(2);
+  if (macroCrossDepthValue) macroCrossDepthValue.textContent = crossDepth.toFixed(2);
   macroGlobalTwistValue.textContent = globalTwist.toFixed(2);
   macroAmpValue.textContent = ampMm.toFixed(1);
   macroFreqXValue.textContent = String(freqX);
@@ -1820,6 +2127,9 @@ function syncMacroShapeParamsToWasm() {
     baseFade,
     rimFade
   );
+  if (typeof engine.set_macro_cross_advanced === "function") {
+    engine.set_macro_cross_advanced(crossDepth, twistCurve);
+  }
 }
 
 function runHalftoneAndSolidify() {
@@ -1827,6 +2137,7 @@ function runHalftoneAndSolidify() {
   updateSafetyGuards();
   syncRepeatXStep();
   syncMacroShapeParamsToWasm();
+  syncCageParamsToWasm();
   syncSculptParamsToWasm();
   syncBottomConfigToWasm();
   syncPerforationParamsToWasm();
@@ -2772,7 +3083,9 @@ macroResetBtn.addEventListener("click", () => {
   macroSquarenessSlider.value = "6.0";
   macroSidesSlider.value = "6";
   macroRoundingSlider.value = "0.35";
+  if (macroCrossDepthSlider) macroCrossDepthSlider.value = "0.18";
   macroGlobalTwistSlider.value = "0.00";
+  if (macroTwistCurveSelect) macroTwistCurveSelect.value = "0";
   macroFamilySelect.value = "0";
   macroAmpSlider.value = "0.0";
   macroFreqXSlider.value = "12";
@@ -3988,6 +4301,8 @@ function updateSliderReadoutImmediate(rangeEl, readoutEl) {
     case "weave-droop-slider":
     case "weave-dip-slider":
     case "weave-foot-shift-slider":
+    case "macro-cross-depth-slider":
+    case "cage-smooth-slider":
     case "pat-push-slider":
     case "pat-width-slider":
     case "tex-rib-slider":
@@ -4341,7 +4656,7 @@ async function bootstrap() {
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase9_b",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase9_c",
         import.meta.url
       ),
     });
@@ -4364,6 +4679,7 @@ async function bootstrap() {
     initProfileParametricControls();
     initGcodeTemplates();
     initPhaseAControls();
+    initPhaseCControls();
     engine.set_procedural_texture(0, 4, 42, 0.16);
     renderEngineTextureThumbnail();
     syncRepeatXStep();

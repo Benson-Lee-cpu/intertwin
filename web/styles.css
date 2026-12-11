@@ -2654,6 +2654,35 @@ input[type="range"]:active::-moz-range-thumb {
   margin: 6px 0;
 }
 
+/* Phase C: 4x8 Cage Polar Editor & 4-Button Row (fonts >= 11px, buttons >= 32px) */
+.quad-btn-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.quad-btn-row .mini-btn {
+  padding: 6px 4px;
+  font-size: 11px;
+}
+
+#cage-canvas {
+  display: block;
+  width: 100%;
+  max-width: 248px;
+  aspect-ratio: 1 / 1;
+  margin: 4px auto;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--profile-canvas-bg);
+  cursor: grab;
+  touch-action: none;
+}
+
+#cage-canvas:active {
+  cursor: grabbing;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .step-pill-btn,
   .rail-bottom-btn,

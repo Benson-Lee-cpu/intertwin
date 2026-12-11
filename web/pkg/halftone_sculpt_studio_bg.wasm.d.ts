@@ -49,8 +49,10 @@ export const studioengine_load_stl: (a: number, b: number, c: number, d: number,
 export const studioengine_load_vessel: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
 export const studioengine_new: () => number;
 export const studioengine_rebuild_clay_proxy: (a: number) => [number, number, number];
+export const studioengine_reset_cage: (a: number) => void;
 export const studioengine_reset_calibration_profile: (a: number) => [number, number, number];
 export const studioengine_set_bottom_config: (a: number, b: number, c: number, d: number) => void;
+export const studioengine_set_cage_params: (a: number, b: number, c: number, d: number, e: number) => void;
 export const studioengine_set_calibration_profile: (a: number, b: any) => [number, number, number];
 export const studioengine_set_cooling_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const studioengine_set_double_wavy_wall: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -58,6 +60,7 @@ export const studioengine_set_filament_materials: (a: number, b: number, c: numb
 export const studioengine_set_flip_upside_down: (a: number, b: number) => number;
 export const studioengine_set_image_luma: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+export const studioengine_set_macro_cross_advanced: (a: number, b: number, c: number) => void;
 export const studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
 export const studioengine_set_min_layer_time_sec: (a: number, b: number) => [number, number, number];
 export const studioengine_set_perforation_params: (a: number, b: number, c: number, d: number, e: number) => void;

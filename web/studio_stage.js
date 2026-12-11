@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { kelvinToColor } from "./lit_mode.js?v=phase9_b";
+import { kelvinToColor } from "./lit_mode.js?v=phase9_c";
 
 export const FILAMENT_FINISHES = {
   pla_basic: {

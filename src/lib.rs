@@ -30,10 +30,13 @@ use halftone::{
     PerforationParams, ProjectionMode,
 };
 use import_gcode::parse_gcode_to_ir;
-use macro_shape::{apply_macro_shape, CrossSectionMode, MacroShapeParams, ShapeFamily};
+use macro_shape::{
+    apply_macro_shape, CrossSectionMode, MacroShapeParams, ShapeFamily, TwistCurveMode,
+};
 use sculpt::{
-    apply_sculpt_modifiers, apply_single_stamp_in_place, build_clay_proxy_mesh,
-    build_proxy_base_layers, BrushMode, BrushStamp, SculptParams, PROXY_RING_PTS,
+    apply_sculpt_modifiers_with_cage, apply_single_stamp_in_place, build_clay_proxy_mesh,
+    build_proxy_base_layers, BrushMode, BrushStamp, CageParams, SculptParams, CAGE_TOTAL_POINTS,
+    PROXY_RING_PTS,
 };
 use slicer::slice_mesh_horizontal;
 use solidify::{solidify_for_3mf, solidify_layers_with_seg_map};
@@ -86,6 +89,7 @@ pub struct StudioEngine {
     macro_overhang_level: u8,
     macro_shape_params: MacroShapeParams,
     sculpt_params: SculptParams,
+    cage_params: CageParams,
     perforation_params: PerforationParams,
     bottom_config: BottomConfig,
     bottom_ir: ToolpathIR,
@@ -145,6 +149,7 @@ impl StudioEngine {
             macro_overhang_level: 0,
             macro_shape_params: MacroShapeParams::default(),
             sculpt_params: SculptParams::default(),
+            cage_params: CageParams::default(),
             perforation_params: PerforationParams::default(),
             bottom_config: BottomConfig::default(),
             bottom_ir: ToolpathIR::default(),
@@ -447,9 +452,11 @@ impl StudioEngine {
         self.macro_shape_params = MacroShapeParams {
             cross_section: CrossSectionMode::from_u8(cross_section_mode),
             squareness: squareness.clamp(2.0, 10.0),
-            polygon_sides: polygon_sides.clamp(3, 12),
+            polygon_sides: polygon_sides.clamp(3, 24),
             polygon_rounding: polygon_rounding.clamp(0.05, 1.0),
+            cross_depth: self.macro_shape_params.cross_depth,
             global_twist_turns: global_twist_turns.clamp(-2.0, 2.0),
+            global_twist_curve: self.macro_shape_params.global_twist_curve,
             family: ShapeFamily::from_u8(family_mode),
             amplitude_mm: amplitude_mm.clamp(0.0, 24.0),
             freq_x: freq_x.clamp(2, 64),
@@ -460,6 +467,36 @@ impl StudioEngine {
             rim_fade_mm: rim_fade_mm.clamp(0.0, 40.0),
             min_radius_mm: 6.0,
         };
+    }
+
+    /// Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth)
+    /// and global twist height curve (`0=Even`, `1=SCurve`, `2=BackAndForth`).
+    pub fn set_macro_cross_advanced(&mut self, cross_depth: f32, global_twist_curve: u8) {
+        self.macro_shape_params.cross_depth = cross_depth.clamp(0.02, 0.45);
+        self.macro_shape_params.global_twist_curve = TwistCurveMode::from_u8(global_twist_curve);
+    }
+
+    /// Phase C: Configures the 4-ring × 8-point global lattice Cage deformation.
+    /// `offsets_mm` expects up to 32 radial offsets (`ring * 8 + point`).
+    pub fn set_cage_params(&mut self, enabled: bool, edge_smoothness: f32, offsets_mm: &[f32]) {
+        let mut arr = [0.0f32; CAGE_TOTAL_POINTS];
+        for (dst, &src) in arr.iter_mut().zip(offsets_mm.iter()) {
+            *dst = if src.is_finite() {
+                src.clamp(-30.0, 30.0)
+            } else {
+                0.0
+            };
+        }
+        self.cage_params = CageParams {
+            enabled,
+            edge_smoothness: edge_smoothness.clamp(0.0, 1.0),
+            offsets_mm: arr,
+        };
+    }
+
+    /// Resets the 4×8 Cage lattice offsets back to zero.
+    pub fn reset_cage(&mut self) {
+        self.cage_params.offsets_mm = [0.0; CAGE_TOTAL_POINTS];
     }
 
     /// Configures Phase 8.6 Active Cooling (Bambu Lab X2D dual fan P1 + P2, overhang boost,
@@ -757,11 +794,12 @@ impl StudioEngine {
             self.max_macro_overhang_deg = macro_proxy.max_overhang_deg;
             self.macro_overhang_level = macro_proxy.overhang_level;
         }
-        self.proxy_active_layers = apply_sculpt_modifiers(
+        self.proxy_active_layers = apply_sculpt_modifiers_with_cage(
             &macro_proxy.layers,
             macro_proxy.bounds_mm,
             self.layer_height_mm,
             self.sculpt_params,
+            &self.cage_params,
             &self.brush_stamps,
         );
         self.clay_proxy = build_clay_proxy_mesh(&self.proxy_active_layers, self.line_width_mm);
@@ -886,11 +924,12 @@ impl StudioEngine {
         self.max_macro_overhang_deg = macro_res.max_overhang_deg;
         self.macro_overhang_level = macro_res.overhang_level;
 
-        let sculpted = apply_sculpt_modifiers(
+        let sculpted = apply_sculpt_modifiers_with_cage(
             &macro_res.layers,
             macro_res.bounds_mm,
             self.layer_height_mm,
             self.sculpt_params,
+            &self.cage_params,
             &self.brush_stamps,
         );
 
@@ -1260,13 +1299,18 @@ impl StudioEngine {
 
     fn recompute_transmittance_map(&mut self) {
         let is_stl = self.source_label.starts_with("STL:");
+        let eff_wall = if self.double_wall_params.enabled {
+            self.double_wall_params.thickness_mm.max(self.wall_thickness_mm)
+        } else {
+            self.wall_thickness_mm
+        };
         let (rgba, meta) = build_transmittance_map_with_calibration(
             &self.active_layers,
             &self.toolpath_ir,
             self.weave_params.enabled,
             self.layer_height_mm,
             self.line_width_mm,
-            self.wall_thickness_mm,
+            eff_wall,
             self.bottom_config.thickness_mm,
             self.perforation_params.enabled,
             self.bottom_config.mode,

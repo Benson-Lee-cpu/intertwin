@@ -574,6 +574,12 @@ export class StudioEngine {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
+     * Resets the 4×8 Cage lattice offsets back to zero.
+     */
+    reset_cage() {
+        wasm.studioengine_reset_cage(this.__wbg_ptr);
+    }
+    /**
      * Resets the empirical `CalibrationProfile` back to the Bambu Lab X2D baseline.
      * @returns {any}
      */
@@ -592,6 +598,20 @@ export class StudioEngine {
      */
     set_bottom_config(mode, thickness_mm, hole_diameter_mm) {
         wasm.studioengine_set_bottom_config(this.__wbg_ptr, mode, thickness_mm, hole_diameter_mm);
+    }
+    /**
+     * Phase C: Configures the 4-ring × 8-point global lattice Cage deformation.
+     * `offsets_mm` expects up to 32 radial offsets (`ring * 8 + point`).
+     * @param {boolean} enabled
+     * @param {number} edge_smoothness
+     * @param {Float32Array | number[]} offsets_mm
+     */
+    set_cage_params(enabled, edge_smoothness, offsets_mm) {
+        const val2 = +enabled;
+        const val3 = +edge_smoothness;
+        const ptr0 = passArrayF32ToWasm0(offsets_mm, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.studioengine_set_cage_params(this.__wbg_ptr, val2, val3, ptr0, len0);
     }
     /**
      * Updates the active empirical `CalibrationProfile` from a partial or full JSON object,
@@ -695,6 +715,15 @@ export class StudioEngine {
      */
     set_lit_appearance(r_a, g_a, b_a, r_b, g_b, b_b, trans_a, trans_b) {
         wasm.studioengine_set_lit_appearance(this.__wbg_ptr, r_a, g_a, b_a, r_b, g_b, b_b, trans_a, trans_b);
+    }
+    /**
+     * Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth)
+     * and global twist height curve (`0=Even`, `1=SCurve`, `2=BackAndForth`).
+     * @param {number} cross_depth
+     * @param {number} global_twist_curve
+     */
+    set_macro_cross_advanced(cross_depth, global_twist_curve) {
+        wasm.studioengine_set_macro_cross_advanced(this.__wbg_ptr, cross_depth, global_twist_curve);
     }
     /**
      * Configures Phase 8.5 Macro Shape Family & Cross-Section Modulator parameters.
