@@ -71,6 +71,7 @@ export const studioengine_set_image_luma: (a: number, b: number, c: number, d: n
 export const studioengine_set_lamp_assembly_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
 export const studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const studioengine_set_macro_cross_advanced: (a: number, b: number, c: number) => void;
+export const studioengine_set_macro_relief_extras: (a: number, b: number, c: number, d: number, e: number) => void;
 export const studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
 export const studioengine_set_min_layer_time_sec: (a: number, b: number) => [number, number, number];
 export const studioengine_set_perforation_params: (a: number, b: number, c: number, d: number, e: number) => void;

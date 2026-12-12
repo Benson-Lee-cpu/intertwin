@@ -96,8 +96,10 @@ pub fn filament_density_g_cm3(material_key: &str) -> f32 {
         "pla_basic" | "basic_pla" | "matte_pla" | "silk_pla" | "pla" => 1.24,
         "pla_cf" => 1.22,
         "pla_wood" | "wood_pla" => 1.15,
-        "petg_translucent" | "translucent_petg" | "petg" => 1.27,
+        "petg_translucent" | "translucent_petg" | "petg" | "frosted_glass" | "glass" => 1.27,
         "pa6_cf" | "pa_cf" => 1.16,
+        "ceramic_glaze" | "ceramic" => 1.38,
+        "brushed_brass" | "brass" => 1.45,
         _ => 1.24,
     }
 }

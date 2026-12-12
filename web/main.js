@@ -3,21 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import initWasm, {
   get_engine_info,
   StudioEngine,
-} from "./pkg/halftone_sculpt_studio.js?v=phase9_d";
-import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase9_d";
-import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase9_d";
+} from "./pkg/halftone_sculpt_studio.js?v=phase9_e";
+import { ProfileEditor, PRESET_KEYS } from "./profile_editor.js?v=phase9_e";
+import { attachTranslucencyShader, LitModeController } from "./lit_mode.js?v=phase9_e";
 import {
   StudioStageController,
   STAGE_PRESETS,
   FILAMENT_FINISHES,
   applyFilamentFinish,
   formatHourLabel,
-} from "./studio_stage.js?v=phase9_d";
+} from "./studio_stage.js?v=phase9_e";
 import {
   exportShowcasePng,
   TurntableRecorder,
   detectSupportedVideoFormat,
-} from "./showcase_export.js?v=phase9_d";
+} from "./showcase_export.js?v=phase9_e";
 import {
   MACRO_FAMILY_META,
   STEP_META,
@@ -25,14 +25,14 @@ import {
   toggleLang,
   t,
   applyStaticTranslations,
-} from "./i18n.js?v=phase9_d";
+} from "./i18n.js?v=phase9_e";
 import {
   isSfxEnabled,
   toggleSfx,
   playClick,
   playTick,
   playWarn,
-} from "./sfx.js?v=phase9_d";
+} from "./sfx.js?v=phase9_e";
 import {
   listProjects,
   saveProject,
@@ -42,7 +42,7 @@ import {
   listNotes,
   saveNote,
   deleteNote,
-} from "./local_store.js?v=phase9_d";
+} from "./local_store.js?v=phase9_e";
 
 // Global Z-up coordinate system to match STL, Bambu Studio, and G-code.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -114,6 +114,14 @@ const macroBaseFadeSlider = document.getElementById("macro-base-fade-slider");
 const macroBaseFadeValue = document.getElementById("macro-base-fade-value");
 const macroRimFadeSlider = document.getElementById("macro-rim-fade-slider");
 const macroRimFadeValue = document.getElementById("macro-rim-fade-value");
+const macroTaperSlider = document.getElementById("macro-taper-slider");
+const macroTaperValue = document.getElementById("macro-taper-value");
+const macroFilletSelect = document.getElementById("macro-fillet-select");
+const macroFilletSubWrap = document.getElementById("macro-fillet-sub-wrap");
+const macroFilletCountSlider = document.getElementById("macro-fillet-count-slider");
+const macroFilletCountValue = document.getElementById("macro-fillet-count-value");
+const macroFilletDepthSlider = document.getElementById("macro-fillet-depth-slider");
+const macroFilletDepthValue = document.getElementById("macro-fillet-depth-value");
 const macroOverhangBadge = document.getElementById("macro-overhang-badge");
 const macroTurboBtn = document.getElementById("macro-turbo-btn");
 const macroResetBtn = document.getElementById("macro-reset-btn");
@@ -180,6 +188,38 @@ const MACRO_FAMILY_VARIATIONS = {
   14: [
     { labelZh: "手拉坯感", labelEn: "Hand-Thrown", amp: 5.2, fx: 8, fz: 4, sharp: 1.1, twist: 0.0 },
     { labelZh: "沙丘流動", labelEn: "Sculpted Dune", amp: 7.4, fx: 10, fz: 6, sharp: 1.5, twist: 0.25 },
+  ],
+  15: [
+    { labelZh: "精細蜂巢", labelEn: "Fine Hex", amp: 2.6, fx: 14, fz: 8, sharp: 1.4, twist: 0.0 },
+    { labelZh: "粗獷六角", labelEn: "Bold Hex", amp: 4.0, fx: 8, fz: 5, sharp: 1.8, twist: 0.0 },
+  ],
+  16: [
+    { labelZh: "柔波極小面", labelEn: "Soft Gyroid", amp: 3.4, fx: 6, fz: 4, sharp: 1.1, twist: 0.0 },
+    { labelZh: "螺旋流波", labelEn: "Spiral Gyroid", amp: 4.2, fx: 8, fz: 6, sharp: 1.6, twist: 0.2 },
+  ],
+  17: [
+    { labelZh: "向日葵種籽", labelEn: "Fibonacci Seeds", amp: 3.2, fx: 10, fz: 7, sharp: 1.3, twist: 0.0 },
+    { labelZh: "緻密花盤", labelEn: "Dense Phyllo", amp: 2.4, fx: 16, fz: 10, sharp: 1.6, twist: 0.0 },
+  ],
+  18: [
+    { labelZh: "珊瑚石紋", labelEn: "Coral Cells", amp: 3.2, fx: 10, fz: 7, sharp: 1.3, twist: 0.0 },
+    { labelZh: "銳利晶胞", labelEn: "Crisp Voronoi", amp: 4.2, fx: 8, fz: 5, sharp: 2.0, twist: 0.0 },
+  ],
+  19: [
+    { labelZh: "三浦人字摺", labelEn: "Miura-Ori", amp: 4.2, fx: 12, fz: 6, sharp: 1.6, twist: 0.0 },
+    { labelZh: "細密摺紙", labelEn: "Fine Origami", amp: 2.8, fx: 18, fz: 9, sharp: 2.0, twist: 0.0 },
+  ],
+  20: [
+    { labelZh: "經典扭索", labelEn: "Classic Guilloché", amp: 2.8, fx: 12, fz: 8, sharp: 1.3, twist: 0.0 },
+    { labelZh: "深雕波帶", labelEn: "Deep Ribbon", amp: 4.0, fx: 8, fz: 6, sharp: 1.8, twist: 0.15 },
+  ],
+  21: [
+    { labelZh: "寶石金字塔", labelEn: "Jewel Pyramids", amp: 3.6, fx: 12, fz: 8, sharp: 1.5, twist: 0.0 },
+    { labelZh: "寬幅稜錐", labelEn: "Bold Facets", amp: 5.0, fx: 8, fz: 5, sharp: 1.2, twist: 0.0 },
+  ],
+  22: [
+    { labelZh: "手工鍛銅", labelEn: "Hand-Hammered", amp: 2.0, fx: 14, fz: 10, sharp: 1.1, twist: 0.0 },
+    { labelZh: "粗陶敲痕", labelEn: "Artisan Ceramic", amp: 3.0, fx: 10, fz: 7, sharp: 1.5, twist: 0.0 },
   ],
 };
 
@@ -1129,6 +1169,10 @@ function captureProjectSnapshot() {
       crossDepth: macroCrossDepthSlider?.value || "0.18",
       globalTwist: macroGlobalTwistSlider?.value || "0.00",
       twistCurve: macroTwistCurveSelect?.value || "0",
+      taper: macroTaperSlider?.value || "0.00",
+      filletMode: macroFilletSelect?.value || "0",
+      filletCount: macroFilletCountSlider?.value || "60",
+      filletDepth: macroFilletDepthSlider?.value || "0.40",
     },
     wall: {
       thickness: wallThicknessSlider?.value || "1.20",
@@ -1251,6 +1295,10 @@ function restoreProjectSnapshot(st) {
     setVal(macroCrossDepthSlider, st.macro.crossDepth);
     setVal(macroGlobalTwistSlider, st.macro.globalTwist);
     setVal(macroTwistCurveSelect, st.macro.twistCurve);
+    setVal(macroTaperSlider, st.macro.taper);
+    setVal(macroFilletSelect, st.macro.filletMode);
+    setVal(macroFilletCountSlider, st.macro.filletCount);
+    setVal(macroFilletDepthSlider, st.macro.filletDepth);
     renderMacroVariationButtons(parseInt(macroFamilySelect.value, 10) || 0);
   }
   if (st.wall) {
@@ -2787,7 +2835,16 @@ function isMacroShapeActive() {
   const gTwist = Math.abs(parseFloat(macroGlobalTwistSlider.value));
   const fam = parseInt(macroFamilySelect.value, 10);
   const amp = Math.abs(parseFloat(macroAmpSlider.value));
-  return cross !== 0 || gTwist > 1e-3 || (fam !== 0 && amp > 1e-3);
+  const taper = Math.abs(parseFloat(macroTaperSlider?.value || "0"));
+  const filletMode = parseInt(macroFilletSelect?.value || "0", 10);
+  const filletDepth = Math.abs(parseFloat(macroFilletDepthSlider?.value || "0"));
+  return (
+    cross !== 0 ||
+    gTwist > 1e-3 ||
+    (fam !== 0 && amp > 1e-3) ||
+    taper > 1e-3 ||
+    (filletMode !== 0 && filletDepth > 1e-3)
+  );
 }
 
 function syncMacroCrossVisibility() {
@@ -2795,6 +2852,9 @@ function syncMacroCrossVisibility() {
   macroSquareWrap.classList.toggle("hidden", cross !== 1);
   macroPolyWrap.classList.toggle("hidden", cross < 2);
   if (macroPolarDepthWrap) macroPolarDepthWrap.classList.toggle("hidden", cross < 3);
+  if (macroFilletSubWrap && macroFilletSelect) {
+    macroFilletSubWrap.classList.toggle("hidden", parseInt(macroFilletSelect.value, 10) === 0);
+  }
 }
 
 function renderMacroVariationButtons(familyId) {
@@ -2847,6 +2907,10 @@ function syncMacroShapeParamsToWasm() {
   const famTwist = parseFloat(macroFamTwistSlider.value);
   const baseFade = parseFloat(macroBaseFadeSlider.value);
   const rimFade = parseFloat(macroRimFadeSlider.value);
+  const taper = parseFloat(macroTaperSlider?.value || "0");
+  const filletMode = parseInt(macroFilletSelect?.value || "0", 10);
+  const filletCount = parseInt(macroFilletCountSlider?.value || "60", 10);
+  const filletDepth = parseFloat(macroFilletDepthSlider?.value || "0.40");
 
   macroSquarenessValue.textContent = squareness.toFixed(1);
   macroSidesValue.textContent = String(sides);
@@ -2860,6 +2924,9 @@ function syncMacroShapeParamsToWasm() {
   macroFamTwistValue.textContent = famTwist.toFixed(2);
   macroBaseFadeValue.textContent = `${Math.round(baseFade)}mm`;
   macroRimFadeValue.textContent = `${Math.round(rimFade)}mm`;
+  if (macroTaperValue) macroTaperValue.textContent = taper.toFixed(2);
+  if (macroFilletCountValue) macroFilletCountValue.textContent = String(filletCount);
+  if (macroFilletDepthValue) macroFilletDepthValue.textContent = filletDepth.toFixed(2);
 
   if (!engine) return;
   engine.set_macro_shape_params(
@@ -2879,6 +2946,9 @@ function syncMacroShapeParamsToWasm() {
   );
   if (typeof engine.set_macro_cross_advanced === "function") {
     engine.set_macro_cross_advanced(crossDepth, twistCurve);
+  }
+  if (typeof engine.set_macro_relief_extras === "function") {
+    engine.set_macro_relief_extras(taper, filletMode, filletCount, filletDepth);
   }
 }
 
@@ -3436,7 +3506,9 @@ function syncPrintQualityToWasm() {
 
   if (!engine || wasmPoisoned || typeof engine.set_print_quality_config !== "function") return;
   try {
-    const tel = engine.set_print_quality_config(preset, speed, accel, 300.0, primeTail, postSwap, 12.0);
+    const travel = preset === 2 ? 260.0 : 300.0;
+    const maxVol = preset === 2 ? 6.0 : 12.0;
+    const tel = engine.set_print_quality_config(preset, speed, accel, travel, primeTail, postSwap, maxVol);
     renderPrintTelemetry(tel);
     refreshDiagnosticsAndScrubberBuffers();
     if (diagColorMode !== "color") applyDiagnosticColoring();
@@ -3826,7 +3898,16 @@ macroFamilySelect.addEventListener("change", () => {
   macroFamTwistSlider,
   macroBaseFadeSlider,
   macroRimFadeSlider,
-].forEach((el) => el.addEventListener("input", schedulePipelineUpdate));
+  macroTaperSlider,
+  macroFilletCountSlider,
+  macroFilletDepthSlider,
+].filter(Boolean).forEach((el) => el.addEventListener("input", schedulePipelineUpdate));
+if (macroFilletSelect) {
+  macroFilletSelect.addEventListener("change", () => {
+    syncMacroCrossVisibility();
+    schedulePipelineUpdate();
+  });
+}
 
 macroResetBtn.addEventListener("click", () => {
   macroCrossSelect.value = "0";
@@ -3844,6 +3925,10 @@ macroResetBtn.addEventListener("click", () => {
   macroFamTwistSlider.value = "0.00";
   macroBaseFadeSlider.value = "6";
   macroRimFadeSlider.value = "4";
+  if (macroTaperSlider) macroTaperSlider.value = "0.00";
+  if (macroFilletSelect) macroFilletSelect.value = "0";
+  if (macroFilletCountSlider) macroFilletCountSlider.value = "60";
+  if (macroFilletDepthSlider) macroFilletDepthSlider.value = "0.40";
   renderMacroVariationButtons(0);
   syncMacroShapeParamsToWasm();
   schedulePipelineUpdate();
@@ -3994,18 +4079,30 @@ toggleMesh.addEventListener("change", applyLayerVisibility);
 export3mfBtn.addEventListener("click", handleExport3mf);
 exportGcodeBtn.addEventListener("click", handleExportGcode);
 
-// Phase 8.8 Print Quality Preset & Swap Stabilization Wiring
+// Phase 8.8 / 9E Print Quality Preset & Swap Stabilization Wiring
 if (qualityPresetSelect) {
   qualityPresetSelect.addEventListener("change", () => {
-    const isFine = parseInt(qualityPresetSelect.value, 10) === 1;
-    qualitySpeedSlider.value = isFine ? "35" : "80";
-    qualityAccelSlider.value = isFine ? "2500" : "5000";
-    syncPrintQualityToWasm();
-    appendLog(
-      isFine
-        ? "Speed Preset: Lampshade Fine (35 mm/s, M204 P2500, Travel 300 mm/s)"
-        : "Speed Preset: Standard (80 mm/s, M204 P5000, Travel 300 mm/s)"
-    );
+    const mode = parseInt(qualityPresetSelect.value, 10);
+    if (mode === 2) {
+      qualitySpeedSlider.value = "18";
+      qualityAccelSlider.value = "1500";
+      if (coolTurboToggle) coolTurboToggle.checked = false;
+      if (coolP1Slider) coolP1Slider.value = "15";
+      if (coolP2Slider) coolP2Slider.value = "0";
+      syncCoolingConfigToWasm();
+      syncPrintQualityToWasm();
+      appendLog("Speed Preset: Glass PETG (18 mm/s, M204 P1500, P1 15%, P2 0%, MaxVol 6 mm³/s)");
+    } else if (mode === 1) {
+      qualitySpeedSlider.value = "35";
+      qualityAccelSlider.value = "2500";
+      syncPrintQualityToWasm();
+      appendLog("Speed Preset: Lampshade Fine (35 mm/s, M204 P2500, Travel 300 mm/s)");
+    } else {
+      qualitySpeedSlider.value = "80";
+      qualityAccelSlider.value = "5000";
+      syncPrintQualityToWasm();
+      appendLog("Speed Preset: Standard (80 mm/s, M204 P5000, Travel 300 mm/s)");
+    }
   });
   [qualitySpeedSlider, qualityAccelSlider, qualityPrimeTailSlider, qualityPostSwapSlider].forEach(
     (el) => el.addEventListener("input", syncPrintQualityToWasm)
@@ -4444,6 +4541,14 @@ const FAMILY_SVG_ICONS = {
   12: '<path d="M15 5c-5 5-7 13-5 24h10c2-11 0-19-5-24zM15 5v24"/>',
   13: '<path d="M10 5h10l5 24c-3-2-5 2-8 0s-5 2-8 0c-2 2-4-2-4 0z"/>',
   14: '<path d="M9 5c-3 6 3 10 0 16s3 8 0 8h12c3-5-3-9 0-15s-3-9 0-9z"/>',
+  15: '<path d="M11 6l4-2 4 2v5l-4 2-4-2zM7 13l4-2 4 2v5l-4 2-4-2zM15 13l4-2 4 2v5l-4 2-4-2zM11 20l4-2 4 2v5l-4 2-4-2z"/>',
+  16: '<path d="M7 9c4-4 12 4 16 0M7 17c4 4 12-4 16 0M7 25c4-4 12 4 16 0"/>',
+  17: '<path d="M15 5c-4 5-6 11-5 24M15 5c4 5 6 11 5 24M8 12l14 10M22 12L8 22"/>',
+  18: '<path d="M8 7l6 3-2 7-5-2zM14 10l8-2 2 8-8 3-4-2zM10 18l8 1 4 8-12 1z"/>',
+  19: '<path d="M7 8l4 4 4-4 4 4 4-4M7 16l4 4 4-4 4 4 4-4M7 24l4 4 4-4 4 4 4-4"/>',
+  20: '<path d="M6 10c4-4 6 4 9 0s5 4 9 0M6 18c4 4 6-4 9 0s5-4 9 0M6 26c4-4 6 4 9 0s5 4 9 0"/>',
+  21: '<path d="M10 12l5-5 5 5-5 5zM6 21l4-4 4 4-4 4zM16 21l4-4 4 4-4 4zM15 7v10M10 12h10"/>',
+  22: '<circle cx="11" cy="10" r="2.5"/><circle cx="19" cy="11" r="2.5"/><circle cx="14" cy="18" r="3"/><circle cx="9" cy="24" r="2.5"/><circle cx="20" cy="23" r="2.5"/>',
 };
 
 function buildMacroFamilyGrid() {
@@ -4452,7 +4557,7 @@ function buildMacroFamilyGrid() {
   const lang = getLang();
   const activeFam = parseInt(macroFamilySelect.value, 10) || 0;
   grid.innerHTML = "";
-  for (let id = 0; id <= 14; id++) {
+  for (let id = 0; id <= 22; id++) {
     const meta = MACRO_FAMILY_META[id];
     const btn = document.createElement("button");
     btn.type = "button";
@@ -5053,6 +5158,8 @@ function updateSliderReadoutImmediate(rangeEl, readoutEl) {
     case "weave-dip-slider":
     case "weave-foot-shift-slider":
     case "macro-cross-depth-slider":
+    case "macro-taper-slider":
+    case "macro-fillet-depth-slider":
     case "cage-smooth-slider":
     case "pat-push-slider":
     case "pat-width-slider":
@@ -5416,7 +5523,7 @@ async function bootstrap() {
     appendLog("Initializing WASM engine...");
     await initWasm({
       module_or_path: new URL(
-        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase9_d",
+        "./pkg/halftone_sculpt_studio_bg.wasm?v=phase9_e",
         import.meta.url
       ),
     });

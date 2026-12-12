@@ -832,13 +832,24 @@ export class StudioEngine {
         wasm.studioengine_set_lit_appearance(this.__wbg_ptr, r_a, g_a, b_a, r_b, g_b, b_b, trans_a, trans_b);
     }
     /**
-     * Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth)
+     * Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth/Fluted/Drop)
      * and global twist height curve (`0=Even`, `1=SCurve`, `2=BackAndForth`).
      * @param {number} cross_depth
      * @param {number} global_twist_curve
      */
     set_macro_cross_advanced(cross_depth, global_twist_curve) {
         wasm.studioengine_set_macro_cross_advanced(this.__wbg_ptr, cross_depth, global_twist_curve);
+    }
+    /**
+     * Phase 9E: Configures conical silhouette taper (`-0.60..=0.60`) and stackable secondary
+     * fine micro-rib fillets (`0=None`, `1=Vertical`, `2=Horizontal`, `3=Spiral`).
+     * @param {number} taper
+     * @param {number} fillet_mode
+     * @param {number} fillet_count
+     * @param {number} fillet_depth_mm
+     */
+    set_macro_relief_extras(taper, fillet_mode, fillet_count, fillet_depth_mm) {
+        wasm.studioengine_set_macro_relief_extras(this.__wbg_ptr, taper, fillet_mode, fillet_count, fillet_depth_mm);
     }
     /**
      * Configures Phase 8.5 Macro Shape Family & Cross-Section Modulator parameters.
@@ -883,7 +894,7 @@ export class StudioEngine {
         wasm.studioengine_set_perforation_params(this.__wbg_ptr, enabled, cutout_threshold, solid_base_mm, solid_rim_mm);
     }
     /**
-     * Configures Phase 8.8 Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`),
+     * Configures Phase 8.8 / 9E Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`, `2=GlassPetg`),
      * `M204` acceleration, prime-tower-free internal prime tail, and post-swap slowdown.
      * @param {number} preset_mode
      * @param {number} base_print_speed_mm_s

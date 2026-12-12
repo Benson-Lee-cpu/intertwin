@@ -227,10 +227,15 @@ export class StudioEngine {
      */
     set_lit_appearance(r_a: number, g_a: number, b_a: number, r_b: number, g_b: number, b_b: number, trans_a: number, trans_b: number): void;
     /**
-     * Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth)
+     * Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth/Fluted/Drop)
      * and global twist height curve (`0=Even`, `1=SCurve`, `2=BackAndForth`).
      */
     set_macro_cross_advanced(cross_depth: number, global_twist_curve: number): void;
+    /**
+     * Phase 9E: Configures conical silhouette taper (`-0.60..=0.60`) and stackable secondary
+     * fine micro-rib fillets (`0=None`, `1=Vertical`, `2=Horizontal`, `3=Spiral`).
+     */
+    set_macro_relief_extras(taper: number, fillet_mode: number, fillet_count: number, fillet_depth_mm: number): void;
     /**
      * Configures Phase 8.5 Macro Shape Family & Cross-Section Modulator parameters.
      * Applied to base contours BEFORE Clay Sculpt, Mural Halftone, Kumiko, and Weave.
@@ -245,7 +250,7 @@ export class StudioEngine {
      */
     set_perforation_params(enabled: boolean, cutout_threshold: number, solid_base_mm: number, solid_rim_mm: number): void;
     /**
-     * Configures Phase 8.8 Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`),
+     * Configures Phase 8.8 / 9E Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`, `2=GlassPetg`),
      * `M204` acceleration, prime-tower-free internal prime tail, and post-swap slowdown.
      */
     set_print_quality_config(preset_mode: number, base_print_speed_mm_s: number, print_accel_mm_s2: number, travel_speed_mm_s: number, internal_prime_tail_mm: number, post_swap_slowdown_mm: number, max_volumetric_speed_mm3_s: number): any;
@@ -369,6 +374,7 @@ export interface InitOutput {
     readonly studioengine_set_lamp_assembly_config: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly studioengine_set_lit_appearance: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly studioengine_set_macro_cross_advanced: (a: number, b: number, c: number) => void;
+    readonly studioengine_set_macro_relief_extras: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly studioengine_set_macro_shape_params: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
     readonly studioengine_set_min_layer_time_sec: (a: number, b: number) => [number, number, number];
     readonly studioengine_set_perforation_params: (a: number, b: number, c: number, d: number, e: number) => void;

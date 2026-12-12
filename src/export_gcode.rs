@@ -14,12 +14,14 @@ const IR_NOMINAL_BASE_SPEED_MM_S: f32 = 45.0;
 pub enum SpeedPreset {
     Standard,
     LampshadeFine,
+    GlassPetg,
 }
 
 impl SpeedPreset {
     pub fn from_u8(v: u8) -> Self {
         match v {
             1 => Self::LampshadeFine,
+            2 => Self::GlassPetg,
             _ => Self::Standard,
         }
     }
@@ -73,6 +75,21 @@ impl PrintQualityConfig {
             internal_prime_tail_mm: 6.0,
             post_swap_slowdown_mm: 8.0,
             post_swap_speed_mult: 0.6,
+        }
+    }
+
+    /// Ultra-slow crystal-clear PETG optical recipe (18 mm/s, 1500 mm/s² accel, low shear flow).
+    pub fn glass_petg() -> Self {
+        Self {
+            preset: SpeedPreset::GlassPetg,
+            base_print_speed_mm_s: 18.0,
+            print_accel_mm_s2: 1500.0,
+            travel_speed_mm_s: 260.0,
+            min_speed_floor_mm_s: 10.0,
+            max_volumetric_speed_mm3_s: 6.0,
+            internal_prime_tail_mm: 6.0,
+            post_swap_slowdown_mm: 8.0,
+            post_swap_speed_mult: 0.7,
         }
     }
 }
@@ -393,6 +410,7 @@ pub fn export_ir_gcode(
 
     let preset_label = match quality.preset {
         SpeedPreset::LampshadeFine => "Lampshade Fine",
+        SpeedPreset::GlassPetg => "Glass PETG",
         SpeedPreset::Standard => "Standard",
     };
 

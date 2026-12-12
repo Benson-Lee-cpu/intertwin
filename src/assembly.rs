@@ -10,6 +10,7 @@ pub enum LampSocketStandard {
     E27,
     E14,
     KitLed001,
+    LedTube,
 }
 
 impl LampSocketStandard {
@@ -17,16 +18,28 @@ impl LampSocketStandard {
         match v {
             1 => Self::E14,
             2 => Self::KitLed001,
+            3 => Self::LedTube,
             _ => Self::E27,
         }
     }
 
-    /// Standard printable bore diameter (mm) including nozzle clearance.
+    /// Standard printable bore diameter (mm) calibrated for real hardware fit & nozzle clearance.
     pub fn bore_diameter_mm(self) -> f32 {
         match self {
-            Self::E27 => 40.5,
-            Self::E14 => 28.5,
-            Self::KitLed001 => 59.5,
+            Self::E27 => 42.0,
+            Self::E14 => 28.0,
+            Self::KitLed001 => 59.6,
+            Self::LedTube => 26.6,
+        }
+    }
+
+    /// Internal clamping shoulder thickness (mm) for threaded socket rings.
+    pub fn seat_shoulder_mm(self) -> f32 {
+        match self {
+            Self::E27 => 3.6,
+            Self::E14 => 2.7,
+            Self::KitLed001 => 8.0,
+            Self::LedTube => 2.5,
         }
     }
 }
@@ -186,18 +199,37 @@ pub fn build_lamp_assembly(
     );
     base_mesh.append(&body);
 
-    // 2B. Internal support ledge for Bambu Kit LED 001 puck (Ø59mm recess over 14mm cord pass-through)
+    // 2B. Calibrated internal socket seating geometry:
+    // - Kit LED 001: upper Ø59.6 × 8.0 mm LED puck pocket over Ø53.8 mm lower pass-through bore.
+    // - E27 / E14 / LED Tube: precision top seating shoulder (3.6 / 2.7 / 2.5 mm) for lock-ring clamping.
     if cfg.socket == LampSocketStandard::KitLed001 {
+        let pocket_h = cfg.socket.seat_shoulder_mm().min((base_h - 4.0).max(4.0));
+        let ledge_top_z = (base_h - pocket_h).max(body_z0 + 2.4);
+        let lower_bore_r = 26.9f32; // Ø53.8 mm lower clearance bore
         let ledge = build_revolved_quad_band(
             &[
-                (bore_r + 0.1, 0.0),
-                (bore_r + 0.1, 3.0),
-                (7.0, 3.0),
-                (7.0, 0.0),
+                (bore_r + 0.1, body_z0),
+                (bore_r + 0.1, ledge_top_z),
+                (lower_bore_r, ledge_top_z),
+                (lower_bore_r, body_z0),
             ],
             RADIAL_SEGS,
         );
         base_mesh.append(&ledge);
+    } else {
+        let seat_t = cfg.socket.seat_shoulder_mm().clamp(2.2, 4.5);
+        let seat_z0 = (base_h - seat_t).max(body_z0 + 1.5);
+        let seat_outer_r = (bore_r + 3.2).min(base_outer_r - 0.8);
+        let seat_ring = build_revolved_quad_band(
+            &[
+                (seat_outer_r, seat_z0),
+                (seat_outer_r, base_h),
+                (bore_r, base_h),
+                (bore_r, seat_z0),
+            ],
+            RADIAL_SEGS,
+        );
+        base_mesh.append(&seat_ring);
     }
 
     // 3. Top Male / Female shade joint coupling collar (sits at z = base_h .. base_h + 6.0 mm)
@@ -511,7 +543,7 @@ mod tests {
         };
         let res = build_lamp_assembly(38.0, 1.6, cfg);
         assert!(res.summary.enabled);
-        assert!((res.summary.socket_bore_mm - 40.5).abs() < 1e-3);
+        assert!((res.summary.socket_bore_mm - 42.0).abs() < 1e-3);
         assert!((res.summary.cord_slot_mm - 6.0).abs() < 1e-3);
         assert!(res.summary.base_triangles > 400);
         assert!(res.summary.ceiling_rose_triangles > 200);
@@ -524,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn kit_led_001_and_female_collar_expand_base_safely_around_59_5mm_bore() {
+    fn kit_led_001_and_female_collar_expand_base_safely_around_59_6mm_bore() {
         let cfg = LampAssemblyConfig {
             enabled: true,
             socket: LampSocketStandard::KitLed001,
@@ -535,9 +567,33 @@ mod tests {
             ceiling_rose_enabled: false,
         };
         let res = build_lamp_assembly(30.0, 1.4, cfg);
-        assert!((res.summary.socket_bore_mm - 59.5).abs() < 1e-3);
-        assert!(res.summary.base_outer_diam_mm >= 70.0, "base must clear 59.5mm LED puck bore");
+        assert!((res.summary.socket_bore_mm - 59.6).abs() < 1e-3);
+        assert!(res.summary.base_outer_diam_mm >= 70.0, "base must clear 59.6mm LED puck bore");
         assert!(res.summary.joint_fit_diam_mm > 60.0);
         assert_eq!(res.summary.ceiling_rose_triangles, 0);
+
+        // Also verify LED Tube Ø26.6mm & E14 Ø28.0mm
+        let tube = build_lamp_assembly(
+            26.0,
+            1.4,
+            LampAssemblyConfig {
+                enabled: true,
+                socket: LampSocketStandard::LedTube,
+                ..LampAssemblyConfig::default()
+            },
+        );
+        assert!((tube.summary.socket_bore_mm - 26.6).abs() < 1e-3);
+        assert!(tube.summary.base_triangles > 400);
+
+        let e14 = build_lamp_assembly(
+            26.0,
+            1.4,
+            LampAssemblyConfig {
+                enabled: true,
+                socket: LampSocketStandard::E14,
+                ..LampAssemblyConfig::default()
+            },
+        );
+        assert!((e14.summary.socket_bore_mm - 28.0).abs() < 1e-3);
     }
 }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { kelvinToColor } from "./lit_mode.js?v=phase9_d";
+import { kelvinToColor } from "./lit_mode.js?v=phase9_e";
 
 export const FILAMENT_FINISHES = {
   pla_basic: {
@@ -137,6 +137,57 @@ export const FILAMENT_FINISHES = {
     scatter: 0.45,
     colorBleed: 0.30,
     layerSpecular: 0.14,
+  },
+  ceramic_glaze: {
+    label: "Ceramic Glaze",
+    roughness: 0.16,
+    metalness: 0.02,
+    clearcoat: 0.78,
+    clearcoatRoughness: 0.14,
+    sheen: 0.26,
+    sheenRoughness: 0.42,
+    ior: 1.54,
+    reflectivity: 0.76,
+    opacity: 1.0,
+    transparent: false,
+    sigmaA: 1.62,
+    scatter: 0.78,
+    colorBleed: 0.48,
+    layerSpecular: 0.42,
+  },
+  brushed_brass: {
+    label: "Brushed Brass",
+    roughness: 0.30,
+    metalness: 0.86,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.26,
+    sheen: 0.40,
+    sheenRoughness: 0.32,
+    ior: 1.65,
+    reflectivity: 0.94,
+    opacity: 1.0,
+    transparent: false,
+    sigmaA: 2.80,
+    scatter: 0.22,
+    colorBleed: 0.36,
+    layerSpecular: 0.72,
+  },
+  frosted_glass: {
+    label: "Frosted Glass",
+    roughness: 0.36,
+    metalness: 0.0,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.28,
+    sheen: 0.34,
+    sheenRoughness: 0.30,
+    ior: 1.52,
+    reflectivity: 0.84,
+    opacity: 0.80,
+    transparent: true,
+    sigmaA: 0.24,
+    scatter: 0.58,
+    colorBleed: 0.88,
+    layerSpecular: 0.76,
   },
 };
 

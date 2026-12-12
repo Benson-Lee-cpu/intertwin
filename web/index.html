@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Halftone Sculpt Studio — Dual-color 3D-printed lamp and vessel studio for Bambu Lab X2D with Clay Sculpt, Kumiko perforations, and ToolpathIR G-code export." />
   <title>Halftone Sculpt Studio — Phase 8.9</title>
-  <link rel="stylesheet" href="./styles.css?v=phase9_d" />
+  <link rel="stylesheet" href="./styles.css?v=phase9_e" />
   <script type="importmap">
     {
       "imports": {
@@ -139,9 +139,9 @@
             </div>
           </div>
 
-          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="macro shape family accordion scalloped twist bamboo rings tiers masonry pine cone diamond studs gothic tulip draped organic 巨觀 形體 家族 手風琴 竹節 鑽石 哥德 垂墜">
+          <div class="control-card" data-search-group data-search-step="1" data-search-keywords="macro shape family accordion scalloped twist bamboo rings tiers masonry pine cone diamond studs gothic tulip draped organic hex gyroid sunflower voronoi origami guilloche pyramid hammered taper fillet 巨觀 形體 家族 手風琴 竹節 鑽石 哥德 垂墜 蜂巢 螺旋曲面 向日葵 摺紙 扭索紋 金字塔 鍛敲 錐度 細肋">
             <div class="control-card-title">
-              <span data-i18n="shape.familyLabel">巨觀形體家族（15 種）</span>
+              <span data-i18n="shape.familyLabel">巨觀形體家族（23 種）</span>
             </div>
             <div id="macro-family-grid" class="family-grid" role="radiogroup" aria-label="Macro shape family grid"></div>
             <!-- Native select kept hidden & synced bidirectionally for WASM logic -->
@@ -172,6 +172,16 @@
               <optgroup label="6. 動態權重有機形變 (Draped &amp; Organic)">
                 <option value="13">Draped Folds（垂墜布褶）</option>
                 <option value="14">Organic Waves（有機波浪扭動）</option>
+              </optgroup>
+              <optgroup label="7. 晶格、極小曲面與演算法浮雕 (Algorithmic)">
+                <option value="15">Hex Cells（蜂巢六角格）</option>
+                <option value="16">Gyroid Relief（螺旋極小曲面）</option>
+                <option value="17">Sunflower Lattice（向日葵螺旋點陣）</option>
+                <option value="18">Voronoi Cells（有機細胞紋）</option>
+                <option value="19">Origami Fold（三浦摺紙折痕）</option>
+                <option value="20">Guilloché Wave（編織扭索波紋）</option>
+                <option value="21">Pyramid Grid（立體金字塔陣列）</option>
+                <option value="22">Hammered Grain（手工鍛敲肌理）</option>
               </optgroup>
             </select>
 
@@ -230,6 +240,37 @@
                 <input id="macro-rim-fade-slider" type="range" min="0" max="30" step="1" value="4" />
               </div>
             </div>
+            <div class="phase-b-divider"></div>
+            <div class="control-row">
+              <label for="macro-taper-slider" data-i18n="shape.taper">頂部錐度收束 (Taper)</label>
+              <span id="macro-taper-value" class="mono">0.00</span>
+            </div>
+            <input id="macro-taper-slider" type="range" min="-0.60" max="0.60" step="0.02" value="0.00" />
+            <div class="control-row">
+              <label for="macro-fillet-select" data-i18n="shape.filletMode">次級細肋疊加 (Fine Fillets)</label>
+              <select id="macro-fillet-select">
+                <option value="0" selected data-i18n="shape.filletNone">關閉</option>
+                <option value="1" data-i18n="shape.filletVertical">垂直微肋</option>
+                <option value="2" data-i18n="shape.filletHorizontal">水平微環</option>
+                <option value="3" data-i18n="shape.filletSpiral">螺旋細紋</option>
+              </select>
+            </div>
+            <div id="macro-fillet-sub-wrap" class="dual-col hidden">
+              <div>
+                <div class="control-row">
+                  <label for="macro-fillet-count-slider" data-i18n="shape.filletCount">細肋數</label>
+                  <span id="macro-fillet-count-value" class="mono">60</span>
+                </div>
+                <input id="macro-fillet-count-slider" type="range" min="12" max="120" step="2" value="60" />
+              </div>
+              <div>
+                <div class="control-row">
+                  <label for="macro-fillet-depth-slider" data-i18n="shape.filletDepth">細肋深度 (mm)</label>
+                  <span id="macro-fillet-depth-value" class="mono">0.40</span>
+                </div>
+                <input id="macro-fillet-depth-slider" type="range" min="0.00" max="1.50" step="0.05" value="0.40" />
+              </div>
+            </div>
             <button id="macro-reset-btn" class="mini-btn" type="button" data-i18n="shape.resetMacro">重設巨觀形體（回復正圓基準）</button>
           </div>
 
@@ -247,6 +288,8 @@
                 <option value="4" data-i18n="shape.crossStar">星芒 (Star)</option>
                 <option value="5" data-i18n="shape.crossFlower">花朵 (Flower)</option>
                 <option value="6" data-i18n="shape.crossTeeth">齒輪 (Teeth)</option>
+                <option value="7" data-i18n="shape.crossFluted">細溝槽 (Fluted)</option>
+                <option value="8" data-i18n="shape.crossDrop">水滴 (Drop)</option>
               </select>
             </div>
             <div id="macro-square-wrap" class="hidden">
@@ -495,9 +538,10 @@
               <div class="control-row">
                 <label for="assembly-socket-select" data-i18n="assembly.socket">燈座標準</label>
                 <select id="assembly-socket-select">
-                  <option value="0" selected>E27 (Ø40.5mm)</option>
-                  <option value="1">E14 (Ø28.5mm)</option>
-                  <option value="2">Kit LED 001 (Ø59.5mm)</option>
+                  <option value="0" selected>E27 (Ø42.0mm)</option>
+                  <option value="1">E14 (Ø28.0mm)</option>
+                  <option value="2">Kit LED 001 (Ø59.6mm)</option>
+                  <option value="3">LED Tube (Ø26.6mm)</option>
                 </select>
               </div>
               <div class="control-row">
@@ -602,6 +646,9 @@
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                  <option value="ceramic_glaze" data-i18n="surface.finishCeramic">陶瓷釉面</option>
+                  <option value="brushed_brass" data-i18n="surface.finishBrass">拉絲黃銅</option>
+                  <option value="frosted_glass" data-i18n="surface.finishFrostedGlass">磨砂玻璃</option>
                 </select>
               </div>
               <div>
@@ -618,6 +665,9 @@
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                  <option value="ceramic_glaze" data-i18n="surface.finishCeramic">陶瓷釉面</option>
+                  <option value="brushed_brass" data-i18n="surface.finishBrass">拉絲黃銅</option>
+                  <option value="frosted_glass" data-i18n="surface.finishFrostedGlass">磨砂玻璃</option>
                 </select>
               </div>
             </div>
@@ -1076,6 +1126,7 @@
               <select id="quality-preset-select">
                 <option value="0" selected data-i18n="print.presetStd">標準模式 (80mm/s)</option>
                 <option value="1" data-i18n="print.presetFine">燈罩精細 (35mm/s)</option>
+                <option value="2" data-i18n="print.presetGlassPetg">透光玻璃 PETG (18mm/s)</option>
               </select>
             </div>
             <div class="dual-col">
@@ -1084,7 +1135,7 @@
                   <label for="quality-speed-slider" data-i18n="print.printSpeed">外壁速度 (mm/s)</label>
                   <span id="quality-speed-value" class="mono">80</span>
                 </div>
-                <input id="quality-speed-slider" type="range" min="25" max="80" step="1" value="80" />
+                <input id="quality-speed-slider" type="range" min="15" max="80" step="1" value="80" />
               </div>
               <div>
                 <div class="control-row">
@@ -1224,6 +1275,9 @@
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                  <option value="ceramic_glaze" data-i18n="surface.finishCeramic">陶瓷釉面</option>
+                  <option value="brushed_brass" data-i18n="surface.finishBrass">拉絲黃銅</option>
+                  <option value="frosted_glass" data-i18n="surface.finishFrostedGlass">磨砂玻璃</option>
                 </select>
               </div>
               <div>
@@ -1236,6 +1290,9 @@
                   <option value="pla_cf" data-i18n="surface.finishPlaCf">碳纖 PLA-CF</option>
                   <option value="pla_wood" data-i18n="surface.finishPlaWood">木質 PLA</option>
                   <option value="pa6_cf" data-i18n="surface.finishPa6Cf">尼龍碳纖 PA6-CF</option>
+                  <option value="ceramic_glaze" data-i18n="surface.finishCeramic">陶瓷釉面</option>
+                  <option value="brushed_brass" data-i18n="surface.finishBrass">拉絲黃銅</option>
+                  <option value="frosted_glass" data-i18n="surface.finishFrostedGlass">磨砂玻璃</option>
                 </select>
               </div>
             </div>
@@ -1687,6 +1744,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=phase9_d"></script>
+  <script type="module" src="./main.js?v=phase9_e"></script>
 </body>
 </html>

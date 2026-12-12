@@ -15,6 +15,8 @@ pub enum CrossSectionMode {
     Star,
     Flower,
     Teeth,
+    Fluted,
+    Drop,
 }
 
 impl CrossSectionMode {
@@ -26,7 +28,29 @@ impl CrossSectionMode {
             4 => Self::Star,
             5 => Self::Flower,
             6 => Self::Teeth,
+            7 => Self::Fluted,
+            8 => Self::Drop,
             _ => Self::Circle,
+        }
+    }
+}
+
+/// Phase 9E: Secondary stackable fine micro-rib overlay direction (`Thin fillets`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FineFilletMode {
+    None,
+    Vertical,
+    Horizontal,
+    Spiral,
+}
+
+impl FineFilletMode {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Vertical,
+            2 => Self::Horizontal,
+            3 => Self::Spiral,
+            _ => Self::None,
         }
     }
 }
@@ -75,6 +99,15 @@ pub enum ShapeFamily {
     TulipPetals,
     DrapedFolds,
     OrganicWaves,
+    // Phase 9E: Expanded Analytical Surface Relief Families (15..=22)
+    HexCells,
+    GyroidRelief,
+    SunflowerLattice,
+    VoronoiCells,
+    OrigamiFold,
+    GuillocheWave,
+    PyramidGrid,
+    HammeredGrain,
 }
 
 impl ShapeFamily {
@@ -94,6 +127,14 @@ impl ShapeFamily {
             12 => Self::TulipPetals,
             13 => Self::DrapedFolds,
             14 => Self::OrganicWaves,
+            15 => Self::HexCells,
+            16 => Self::GyroidRelief,
+            17 => Self::SunflowerLattice,
+            18 => Self::VoronoiCells,
+            19 => Self::OrigamiFold,
+            20 => Self::GuillocheWave,
+            21 => Self::PyramidGrid,
+            22 => Self::HammeredGrain,
             _ => Self::PureBase,
         }
     }
@@ -132,6 +173,14 @@ pub struct MacroShapeParams {
     pub rim_fade_mm: f32,
     /// Safety minimum radius clamp (mm, default `6.0`) to prevent center self-intersection.
     pub min_radius_mm: f32,
+    /// Phase 9E: Linear radial taper from bottom (`u=0`) to top (`u=1`), `-0.60..=0.60` (positive narrows top).
+    pub taper: f32,
+    /// Phase 9E: Stackable fine micro-rib direction (`None`, `Vertical`, `Horizontal`, `Spiral`).
+    pub fillet_mode: FineFilletMode,
+    /// Phase 9E: Fine micro-rib count (`12..=120`, default `60`).
+    pub fillet_count: u32,
+    /// Phase 9E: Fine micro-rib radial depth in mm (`0.0..=1.5`, default `0.0`).
+    pub fillet_depth_mm: f32,
 }
 
 impl Default for MacroShapeParams {
@@ -153,6 +202,10 @@ impl Default for MacroShapeParams {
             base_fade_mm: 6.0,
             rim_fade_mm: 4.0,
             min_radius_mm: 6.0,
+            taper: 0.0,
+            fillet_mode: FineFilletMode::None,
+            fillet_count: 60,
+            fillet_depth_mm: 0.0,
         }
     }
 }
@@ -163,7 +216,9 @@ impl MacroShapeParams {
         let has_cross = self.cross_section != CrossSectionMode::Circle;
         let has_twist = self.global_twist_turns.abs() > 1e-4;
         let has_family = self.family != ShapeFamily::PureBase && self.amplitude_mm.abs() > 1e-4;
-        has_cross || has_twist || has_family
+        let has_taper = self.taper.abs() > 1e-4;
+        let has_fillet = self.fillet_mode != FineFilletMode::None && self.fillet_depth_mm.abs() > 1e-4;
+        has_cross || has_twist || has_family || has_taper || has_fillet
     }
 }
 
@@ -245,7 +300,40 @@ fn cross_section_raw(phi: f32, params: &MacroShapeParams) -> f32 {
             let wave = (stiff * (phi * k).sin()).tanh() / stiff.tanh();
             (1.0 + depth * wave).max(0.35)
         }
+        CrossSectionMode::Fluted => {
+            // Fine concave micro-flutes around circumference
+            let k = (params.polygon_sides.clamp(3, 24) * 2) as f32;
+            let depth = (params.cross_depth.clamp(0.02, 0.45) * 0.65).min(0.28);
+            let smooth = params.polygon_rounding.clamp(0.0, 1.0);
+            let p = 0.6 + 1.2 * (1.0 - smooth);
+            let flute = (0.5 * k * phi).sin().abs().powf(p);
+            (1.0 + depth * (2.0 * flute - 1.0)).max(0.35)
+        }
+        CrossSectionMode::Drop => {
+            // Smooth asymmetric teardrop cross-section
+            let depth = params.cross_depth.clamp(0.02, 0.45);
+            let smooth = params.polygon_rounding.clamp(0.0, 1.0);
+            let lobe = (0.5 * phi).sin().abs().powf(1.4 + 0.8 * (1.0 - smooth));
+            let pinch = phi.cos();
+            (1.0 + depth * (0.65 * pinch + 0.35 * (2.0 * lobe - 1.0))).max(0.35)
+        }
     }
+}
+
+/// Evaluates secondary stackable fine micro-rib displacement (mm).
+fn evaluate_fine_fillet(phi: f32, u: f32, env: f32, params: &MacroShapeParams) -> f32 {
+    if params.fillet_mode == FineFilletMode::None || params.fillet_depth_mm.abs() <= 1e-4 {
+        return 0.0;
+    }
+    let cnt = params.fillet_count.clamp(12, 120) as f32;
+    let depth = params.fillet_depth_mm.clamp(0.0, 1.5);
+    let wave = match params.fillet_mode {
+        FineFilletMode::None => 0.0,
+        FineFilletMode::Vertical => (phi * cnt).sin(),
+        FineFilletMode::Horizontal => (u * cnt * TAU * 0.5).sin(),
+        FineFilletMode::Spiral => (phi * cnt + u * cnt * PI * 0.35).sin(),
+    };
+    depth * env * wave
 }
 
 /// Evaluates height-normalized twist progression `f(u)` for `u ∈ [0, 1]`.
@@ -473,6 +561,163 @@ fn evaluate_family(phi: f32, u: f32, params: &MacroShapeParams) -> f32 {
             let cz = u * s_z;
             let n = fbm_3d(cx, cy, cz, 42);
             ((n * 2.0 - 1.0) * (0.75 + 0.35 * sharp)).clamp(-1.0, 1.0)
+        }
+
+        // Family 7: Cellular, TPMS & Algorithmic Surface Reliefs (Phase 9E)
+        ShapeFamily::HexCells => {
+            // Seamless honeycomb hexagonal lattice wrapped around integer `fx` columns
+            let cols = fx.round().max(3.0);
+            let gx = (phi / TAU) * cols;
+            let gy = u * fz * 1.1547005; // 2 / sqrt(3) aspect ratio for regular hexagons
+            let mut best_d = f32::INFINITY;
+            let base_ix = gx.floor() as i32;
+            let base_iy = gy.floor() as i32;
+            let cols_i = cols as i32;
+            for dy in -1..=1 {
+                let cy = base_iy + dy;
+                let row_shift = if cy.rem_euclid(2) == 0 { 0.0 } else { 0.5 };
+                for dx in -1..=1 {
+                    let cx_raw = base_ix + dx;
+                    let center_x = cx_raw as f32 + row_shift;
+                    let center_y = cy as f32 + 0.5;
+                    let mut ddx = gx - center_x;
+                    // Shortest periodic wrap across the seam
+                    if ddx > 0.5 * cols {
+                        ddx -= cols;
+                    } else if ddx < -0.5 * cols {
+                        ddx += cols;
+                    }
+                    let ddy = (gy - center_y) * 0.8660254;
+                    // Exact hexagonal metric: max(|x|, 0.5|x| + sqrt(3)/2 |y|)
+                    let ax = ddx.abs();
+                    let ay = ddy.abs();
+                    let hex_d = ax.max(0.5 * ax + 0.8660254 * ay);
+                    if hex_d < best_d {
+                        best_d = hex_d;
+                    }
+                }
+            }
+            let _ = cols_i;
+            let wall = smoothstep(0.30 / sharp.clamp(0.6, 2.0), 0.49, best_d);
+            (2.0 * wall - 1.0).clamp(-1.0, 1.0)
+        }
+        ShapeFamily::GyroidRelief => {
+            // Seamless periodic Schoen-gyroid inspired minimal-surface relief
+            let gx = fx * phi;
+            let gy = fz * u * TAU;
+            let gz = gx - gy;
+            let g = (gx.sin() * gy.cos() + gy.sin() * gz.cos() + gz.sin() * gx.cos()) / 1.5;
+            let shaped = g.signum() * g.abs().powf(1.0 / sharp.clamp(0.5, 2.5));
+            shaped.clamp(-1.0, 1.0)
+        }
+        ShapeFamily::SunflowerLattice => {
+            // Opposing botanical spiral parastichies (integer-coupled for exact 2π closure)
+            let k1 = fx.round().max(3.0);
+            let k2 = (k1 * 1.618_034).round().max(k1 + 1.0);
+            let v = u * fz * TAU;
+            let w1 = (k1 * phi + v).cos();
+            let w2 = (k2 * phi - v * 0.85).cos();
+            let seed = 0.5 * (w1 + w2);
+            let dome = (0.5 * (seed + 1.0)).clamp(0.0, 1.0).powf(sharp.clamp(0.5, 2.5));
+            (2.0 * dome - 1.0).clamp(-1.0, 1.0)
+        }
+        ShapeFamily::VoronoiCells => {
+            // Periodic 2D Worley/Voronoi cellular relief with zero seam at 0/2π
+            let cols_i = fx.round().max(3.0) as i32;
+            let cols = cols_i as f32;
+            let gx = (phi / TAU) * cols;
+            let gy = u * fz;
+            let ix0 = gx.floor() as i32;
+            let iy0 = gy.floor() as i32;
+            let mut d1 = f32::INFINITY;
+            let mut d2 = f32::INFINITY;
+            for dy in -1..=1 {
+                let cy = iy0 + dy;
+                for dx in -1..=1 {
+                    let cx_raw = ix0 + dx;
+                    let cx_wrap = cx_raw.rem_euclid(cols_i);
+                    let jx = 0.15 + 0.70 * hash2d(cx_wrap, cy, 131);
+                    let jy = 0.15 + 0.70 * hash2d(cx_wrap, cy, 257);
+                    let px = cx_raw as f32 + jx;
+                    let py = cy as f32 + jy;
+                    let d = (gx - px).hypot(gy - py);
+                    if d < d1 {
+                        d2 = d1;
+                        d1 = d;
+                    } else if d < d2 {
+                        d2 = d;
+                    }
+                }
+            }
+            let edge_dist = (d2 - d1).max(0.0);
+            let ridge = 1.0 - smoothstep(0.02, 0.24 / sharp.clamp(0.5, 2.5), edge_dist);
+            let basin = (1.0 - d1 * 1.15).clamp(-1.0, 1.0);
+            (0.65 * (2.0 * ridge - 1.0) + 0.35 * basin).clamp(-1.0, 1.0)
+        }
+        ShapeFamily::OrigamiFold => {
+            // Miura-ori inspired herringbone folded creases
+            let vz = (u * fz).rem_euclid(1.0);
+            let z_tri = 1.0 - 4.0 * (vz - 0.5).abs(); // [-1, 1] vertical fold
+            let zig_shift = 0.32 * z_tri;
+            let ux = ((phi * fx / TAU) + zig_shift).rem_euclid(1.0);
+            let x_tri = 1.0 - 4.0 * (ux - 0.5).abs(); // [-1, 1] circumferential fold
+            let crease = (0.72 * x_tri + 0.28 * z_tri).clamp(-1.0, 1.0);
+            let k = (0.8 + 1.4 * sharp).clamp(0.8, 4.0);
+            ((k * crease).tanh() / k.tanh()).clamp(-1.0, 1.0)
+        }
+        ShapeFamily::GuillocheWave => {
+            // Interlaced watchmaker engine-turned undulating ribbons
+            let p_z = u * fz * TAU;
+            let mod_a = 1.45 * (fx * phi).sin();
+            let mod_b = 1.45 * (fx * phi + PI / fx.max(1.0)).cos();
+            let ribbon_a = (p_z + mod_a).sin();
+            let ribbon_b = (p_z - mod_b + PI).sin();
+            let woven = ribbon_a.max(ribbon_b);
+            let shaped = woven.signum() * woven.abs().powf(1.0 / sharp.clamp(0.5, 2.5));
+            shaped.clamp(-1.0, 1.0)
+        }
+        ShapeFamily::PyramidGrid => {
+            // Staggered crisp faceted architectural pyramids (L1/L-inf hybrid)
+            let row = (u * fz).floor() as i32;
+            let v_cell = (u * fz).fract() - 0.5;
+            let stagger = if row % 2 == 0 { 0.0 } else { PI / fx };
+            let u_cell = ((phi + stagger) * fx / TAU).rem_euclid(1.0) - 0.5;
+            let d_pyr = (u_cell.abs() + v_cell.abs()).max(u_cell.abs().max(v_cell.abs()) * 1.15);
+            let h = (1.0 - d_pyr * 1.95).clamp(0.0, 1.0).powf(sharp.clamp(0.4, 2.4));
+            (2.0 * h - 1.0).clamp(-1.0, 1.0)
+        }
+        ShapeFamily::HammeredGrain => {
+            // Hand-hammered artisan dimples: periodic concave facets + subtle micro grain
+            let cols_i = fx.round().max(4.0) as i32;
+            let cols = cols_i as f32;
+            let gx = (phi / TAU) * cols;
+            let gy = u * fz * 1.35;
+            let ix0 = gx.floor() as i32;
+            let iy0 = gy.floor() as i32;
+            let mut d1 = f32::INFINITY;
+            for dy in -1..=1 {
+                let cy = iy0 + dy;
+                for dx in -1..=1 {
+                    let cx_raw = ix0 + dx;
+                    let cx_wrap = cx_raw.rem_euclid(cols_i);
+                    let px = cx_raw as f32 + 0.18 + 0.64 * hash2d(cx_wrap, cy, 409);
+                    let py = cy as f32 + 0.18 + 0.64 * hash2d(cx_wrap, cy, 613);
+                    let d = (gx - px).hypot(gy - py);
+                    if d < d1 {
+                        d1 = d;
+                    }
+                }
+            }
+            // Concave bowl per hammer strike + seamless micro 3D grain
+            let dimple = (d1 * d1 * 2.4 - 0.75).clamp(-1.0, 1.0);
+            let grain = value_noise_3d(
+                phi.cos() * 4.5,
+                phi.sin() * 4.5,
+                u * fz * 2.0,
+                911,
+            ) * 2.0
+                - 1.0;
+            ((0.82 * dimple + 0.18 * grain) * (0.65 + 0.30 * sharp)).clamp(-1.0, 1.0)
         }
     }
 }
@@ -732,6 +977,7 @@ pub fn apply_macro_shape(
     for layer in base_layers {
         let u = (layer.z_mm / max_z).clamp(0.0, 1.0);
         let twist_u = eval_twist_curve(u, params.global_twist_curve);
+        let taper_s = (1.0 - params.taper.clamp(-0.60, 0.60) * u).max(0.25);
         let env = height_envelope(layer.z_mm, max_z, params.base_fade_mm, params.rim_fade_mm);
         let mut out_contours = Vec::with_capacity(layer.contours.len());
 
@@ -751,10 +997,11 @@ pub fn apply_macro_shape(
 
             for i in 0..dense_n {
                 let theta = (i as f32 / dense_n as f32) * TAU;
-                let r_profile = sample_base_polar_radius(contour, theta);
+                let r_profile = sample_base_polar_radius(contour, theta) * taper_s;
                 let s_cross = cross_section_raw(theta + global_tau * twist_u, &params) / cross_norm;
                 let f_fam = evaluate_family(theta + fam_tau * u, u, &params);
-                let r_final = (r_profile * s_cross + params.amplitude_mm * env * f_fam).max(min_r);
+                let f_fillet = evaluate_fine_fillet(theta, u, env, &params);
+                let r_final = (r_profile * s_cross + params.amplitude_mm * env * f_fam + f_fillet).max(min_r);
                 let x = r_final * theta.cos();
                 let y = r_final * theta.sin();
                 dense_xy.push((x, y));
@@ -768,10 +1015,11 @@ pub fn apply_macro_shape(
             if c_idx == 0 {
                 for (b, slot) in cur_bins.iter_mut().enumerate() {
                     let theta = (b as f32 / OVERHANG_AZIMUTH_BINS as f32) * TAU;
-                    let r_profile = sample_base_polar_radius(contour, theta);
+                    let r_profile = sample_base_polar_radius(contour, theta) * taper_s;
                     let s_cross = cross_section_raw(theta + global_tau * twist_u, &params) / cross_norm;
                     let f_fam = evaluate_family(theta + fam_tau * u, u, &params);
-                    *slot = (r_profile * s_cross + params.amplitude_mm * env * f_fam).max(min_r);
+                    let f_fillet = evaluate_fine_fillet(theta, u, env, &params);
+                    *slot = (r_profile * s_cross + params.amplitude_mm * env * f_fam + f_fillet).max(min_r);
                 }
                 has_bins = true;
             }
@@ -797,6 +1045,7 @@ pub fn apply_macro_shape(
                 } else {
                     0.0
                 };
+                let f_fillet = evaluate_fine_fillet(theta, u, env, &params);
                 // Macro ribs/folds & bamboo node constrictions modulate optical thickness:
                 // thick crests & constricted nodes darken; thin recessed valleys transmit brightly.
                 let rib_depth = if params.family == ShapeFamily::BambooNodes {
@@ -805,7 +1054,8 @@ pub fn apply_macro_shape(
                 } else {
                     (f_fam * 0.42 * params.amplitude_mm * env).clamp(-0.65, 6.0)
                 };
-                pt.extra_depth_mm = (rib_depth + az_extra).clamp(-0.65, 8.0);
+                let fillet_opt = (f_fillet * 0.35).clamp(-0.35, 0.75);
+                pt.extra_depth_mm = (rib_depth + fillet_opt + az_extra).clamp(-0.65, 8.0);
             }
             out_contours.push(resampled);
         }
@@ -1093,5 +1343,60 @@ mod tests {
         assert!((eval_twist_curve(0.5, TwistCurveMode::BackAndForth) - 1.0).abs() < 1e-5);
         assert!(eval_twist_curve(1.0, TwistCurveMode::BackAndForth).abs() < 1e-5);
         assert!((eval_twist_curve(0.5, TwistCurveMode::SCurve) - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn phase_9e_new_families_fluted_drop_taper_and_fillets_are_valid() {
+        let profile = [34.0, 0.0, 34.0, 60.0];
+        let mesh = build_vessel_mesh(&profile, 48, 12).expect("valid cylinder");
+        let base = slice_mesh_horizontal(&mesh, 2.0, 2.2, 0.4).expect("slice ok");
+
+        // Test all 8 new ShapeFamilies (15..=22) combined with Fluted/Drop, taper & fillets
+        for fid in 15u8..=22u8 {
+            let cs = if fid % 2 == 0 {
+                CrossSectionMode::Fluted
+            } else {
+                CrossSectionMode::Drop
+            };
+            let fm = FineFilletMode::from_u8((fid % 3) + 1);
+            let params = MacroShapeParams {
+                cross_section: cs,
+                polygon_sides: 8,
+                polygon_rounding: 0.35,
+                cross_depth: 0.20,
+                family: ShapeFamily::from_u8(fid),
+                amplitude_mm: 3.5,
+                freq_x: 10,
+                freq_z: 5.0,
+                sharpness: 1.3,
+                taper: 0.25,
+                fillet_mode: fm,
+                fillet_count: 48,
+                fillet_depth_mm: 0.6,
+                min_radius_mm: 6.0,
+                ..MacroShapeParams::default()
+            };
+            assert!(params.is_active());
+            let res = apply_macro_shape(&base, mesh.bounds_mm, 2.2, params, None);
+            assert_eq!(res.layers.len(), base.len());
+            let first_r = res.layers.first().unwrap().contours[0].points[0].x.hypot(
+                res.layers.first().unwrap().contours[0].points[0].y,
+            );
+            let last_r = res.layers.last().unwrap().contours[0].points[0].x.hypot(
+                res.layers.last().unwrap().contours[0].points[0].y,
+            );
+            // Positive taper should shrink top radius relative to bottom
+            assert!(last_r < first_r, "family {fid} expected top radius < bottom with taper");
+            for layer in &res.layers {
+                let c = &layer.contours[0];
+                assert!(c.closed && c.points.len() >= 24);
+                for pt in &c.points {
+                    assert!(pt.x.is_finite() && pt.y.is_finite());
+                    assert!(pt.nx.is_finite() && pt.ny.is_finite());
+                    let r = pt.x.hypot(pt.y);
+                    assert!(r >= 5.9, "family {fid} violated min_radius: {r}");
+                }
+            }
+        }
     }
 }

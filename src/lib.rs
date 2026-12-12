@@ -36,7 +36,8 @@ use halftone::{
 };
 use import_gcode::parse_gcode_to_ir;
 use macro_shape::{
-    apply_macro_shape, CrossSectionMode, MacroShapeParams, ShapeFamily, TwistCurveMode,
+    apply_macro_shape, CrossSectionMode, FineFilletMode, MacroShapeParams, ShapeFamily,
+    TwistCurveMode,
 };
 use sculpt::{
     apply_sculpt_modifiers_with_cage, apply_single_stamp_in_place, build_clay_proxy_mesh,
@@ -548,14 +549,33 @@ impl StudioEngine {
             base_fade_mm: base_fade_mm.clamp(0.0, 40.0),
             rim_fade_mm: rim_fade_mm.clamp(0.0, 40.0),
             min_radius_mm: 6.0,
+            taper: self.macro_shape_params.taper,
+            fillet_mode: self.macro_shape_params.fillet_mode,
+            fillet_count: self.macro_shape_params.fillet_count,
+            fillet_depth_mm: self.macro_shape_params.fillet_depth_mm,
         };
     }
 
-    /// Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth)
+    /// Phase C: Configures polar cross-section modulation depth (Petal/Star/Flower/Teeth/Fluted/Drop)
     /// and global twist height curve (`0=Even`, `1=SCurve`, `2=BackAndForth`).
     pub fn set_macro_cross_advanced(&mut self, cross_depth: f32, global_twist_curve: u8) {
         self.macro_shape_params.cross_depth = cross_depth.clamp(0.02, 0.45);
         self.macro_shape_params.global_twist_curve = TwistCurveMode::from_u8(global_twist_curve);
+    }
+
+    /// Phase 9E: Configures conical silhouette taper (`-0.60..=0.60`) and stackable secondary
+    /// fine micro-rib fillets (`0=None`, `1=Vertical`, `2=Horizontal`, `3=Spiral`).
+    pub fn set_macro_relief_extras(
+        &mut self,
+        taper: f32,
+        fillet_mode: u8,
+        fillet_count: u32,
+        fillet_depth_mm: f32,
+    ) {
+        self.macro_shape_params.taper = taper.clamp(-0.60, 0.60);
+        self.macro_shape_params.fillet_mode = FineFilletMode::from_u8(fillet_mode);
+        self.macro_shape_params.fillet_count = fillet_count.clamp(12, 120);
+        self.macro_shape_params.fillet_depth_mm = fillet_depth_mm.clamp(0.0, 1.5);
     }
 
     /// Phase C: Configures the 4-ring × 8-point global lattice Cage deformation.
@@ -606,7 +626,7 @@ impl StudioEngine {
         self.recompute_print_telemetry();
     }
 
-    /// Configures Phase 8.8 Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`),
+    /// Configures Phase 8.8 / 9E Print Quality / Speed Preset (`0=Standard`, `1=LampshadeFine`, `2=GlassPetg`),
     /// `M204` acceleration, prime-tower-free internal prime tail, and post-swap slowdown.
     #[allow(clippy::too_many_arguments)]
     pub fn set_print_quality_config(
@@ -619,12 +639,18 @@ impl StudioEngine {
         post_swap_slowdown_mm: f32,
         max_volumetric_speed_mm3_s: f32,
     ) -> Result<JsValue, JsValue> {
+        let preset = SpeedPreset::from_u8(preset_mode);
+        let floor_spd = if preset == SpeedPreset::GlassPetg {
+            10.0
+        } else {
+            15.0
+        };
         self.quality_config = PrintQualityConfig {
-            preset: SpeedPreset::from_u8(preset_mode),
-            base_print_speed_mm_s: base_print_speed_mm_s.clamp(15.0, 150.0),
+            preset,
+            base_print_speed_mm_s: base_print_speed_mm_s.clamp(12.0, 150.0),
             print_accel_mm_s2: print_accel_mm_s2.clamp(500.0, 15_000.0),
             travel_speed_mm_s: travel_speed_mm_s.clamp(200.0, 400.0),
-            min_speed_floor_mm_s: 15.0,
+            min_speed_floor_mm_s: floor_spd,
             max_volumetric_speed_mm3_s: max_volumetric_speed_mm3_s.clamp(0.0, 30.0),
             internal_prime_tail_mm: internal_prime_tail_mm.clamp(0.0, 12.0),
             post_swap_slowdown_mm: post_swap_slowdown_mm.clamp(0.0, 15.0),
